@@ -4,6 +4,7 @@ from PySide6.QtCore import QObject, QProcess, QProcessEnvironment, Signal
 
 from app.parsers.metadata_parser import parse_metadata
 from app.services.binary_service import BinaryService
+from app.utils.process_output import decode_output
 from app.utils.url_validator import validate_media_url
 
 
@@ -34,8 +35,8 @@ class MetadataService(QObject):
 
     def _finished(self, code: int, _status: QProcess.ExitStatus) -> None:
         assert self.process
-        output = bytes(self.process.readAllStandardOutput()).decode("utf-8", "replace")
-        error = bytes(self.process.readAllStandardError()).decode("utf-8", "replace")
+        output = decode_output(self.process.readAllStandardOutput())
+        error = decode_output(self.process.readAllStandardError())
         self.busy_changed.emit(False)
         if code: self.failed.emit(self._friendly_error(error))
         else:

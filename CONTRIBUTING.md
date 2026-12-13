@@ -16,9 +16,10 @@ python -m pip install -r requirements-dev.txt
 .\run.ps1
 python -m pytest
 python -m ruff check app tests tools
+python -m mypy
 ```
 
-La CI (`ci.yml`) rejoue `ruff` + `pytest` sur chaque push/PR vers `main` et
+La CI (`ci.yml`) rejoue `ruff` + `mypy` + `pytest` sur chaque push/PR vers `main` et
 `evocati`. Une PR vers `main` ne peut être mergée que si `ci` est vert.
 
 ## Publier

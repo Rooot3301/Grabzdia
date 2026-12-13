@@ -13,6 +13,7 @@ from PySide6.QtCore import QObject, QProcess, Signal
 from app.parsers.progress_parser import FfmpegProgressReader
 from app.services.binary_service import BinaryService
 from app.services.conversion_service import ConversionService
+from app.utils.process_output import decode_output
 
 logger = logging.getLogger(__name__)
 
@@ -164,7 +165,7 @@ class ConversionRunner(QObject):
     def _read_stderr(self) -> None:
         if not self.process:
             return
-        for line in bytes(self.process.readAllStandardError()).decode("utf-8", "replace").splitlines():
+        for line in decode_output(self.process.readAllStandardError()).splitlines():
             if line.strip():
                 self.tail.append(line)
                 self.output.emit(line)
@@ -172,7 +173,7 @@ class ConversionRunner(QObject):
     def _take_stdout(self) -> str:
         if not self.process:
             return ""
-        return bytes(self.process.readAllStandardOutput()).decode("utf-8", "replace")
+        return decode_output(self.process.readAllStandardOutput())
 
     def _release_process(self) -> None:
         if self.process:

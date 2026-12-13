@@ -26,6 +26,7 @@ from app.services.disk_service import DiskService
 from app.services.format_service import FormatService
 from app.utils.filename import validate_output_template
 from app.utils.paths import archive_path
+from app.utils.process_output import decode_output
 from app.utils.timecode import filename_stamp, format_timecode
 from app.utils.url_validator import validate_media_url
 
@@ -155,7 +156,7 @@ class DownloadRunner(QObject):
     def _read(self) -> None:
         assert self.process
         section_seconds = self.job.section_length()
-        for raw in bytes(self.process.readAllStandardOutput()).decode("utf-8", "replace").splitlines():
+        for raw in decode_output(self.process.readAllStandardOutput()).splitlines():
             parsed = parse_progress(raw)
             if parsed is None and section_seconds:
                 # Stats FFmpeg (~2/s) : progression seulement, jamais dans les logs.
@@ -312,7 +313,7 @@ class DownloadManager(QObject):
             runner.start()
             self.job_updated.emit(job)
 
-    def _progress(self, job_id: str, value: object) -> None:
+    def _progress(self, job_id: str, value: DownloadProgress) -> None:
         job = self.find(job_id)
         job.progress = value.percent
         job.speed = value.speed

@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from enum import StrEnum
+from typing import Any
 from uuid import uuid4
 
 
@@ -78,7 +79,7 @@ class DownloadJob:
     @classmethod
     def from_dict(cls, data: dict[str, object]) -> DownloadJob:
         allowed = cls.__dataclass_fields__.keys()
-        kwargs = {key: data[key] for key in allowed if key in data}
+        kwargs: dict[str, Any] = {key: data[key] for key in allowed if key in data}
         if "status" in kwargs and not isinstance(kwargs["status"], DownloadStatus):
             kwargs["status"] = DownloadStatus(str(kwargs["status"]))
         return cls(**kwargs)

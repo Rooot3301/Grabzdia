@@ -155,7 +155,9 @@ class HistoryPage(QWidget):
                 if column == 4:
                     item.setToolTip(self._status_tooltip(entry))
                 self.table.setItem(row, column, item)
-            self.table.item(row, 0).setData(Qt.ItemDataRole.UserRole, entry.get("final_path") or entry.get("destination", ""))
+            first = self.table.item(row, 0)
+            assert first is not None
+            first.setData(Qt.ItemDataRole.UserRole, entry.get("final_path") or entry.get("destination", ""))
         self._update_buttons()
 
     @staticmethod

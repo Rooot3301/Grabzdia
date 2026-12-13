@@ -9,6 +9,7 @@ from __future__ import annotations
 import contextlib
 import ctypes
 import sys
+from typing import Any
 
 # TBPFLAG progress states.
 TBPF_NOPROGRESS = 0
@@ -47,9 +48,9 @@ class TaskbarProgress:
 
     def __init__(self, hwnd: int) -> None:
         self.available = False
-        self._taskbar = None
-        self._set_value = None
-        self._set_state = None
+        self._taskbar: Any = None
+        self._set_value: Any = None
+        self._set_state: Any = None
         if sys.platform != "win32":
             return
         try:

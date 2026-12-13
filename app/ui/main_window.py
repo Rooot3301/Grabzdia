@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 from datetime import datetime
 from pathlib import Path
+from typing import cast
 
 from PySide6.QtCore import QEasingCurve, QPropertyAnimation, QTimer, QUrl
 from PySide6.QtGui import QAction, QDesktopServices, QIcon, QKeySequence, QPixmap
@@ -170,7 +171,7 @@ class MainWindow(QMainWindow):
         self.notifications.activated.connect(self._raise_window)
 
         app = QApplication.instance()
-        if app is not None:
+        if isinstance(app, QApplication):
             app.styleHints().colorSchemeChanged.connect(self._on_color_scheme)
 
     def _shortcuts(self) -> None:
@@ -434,7 +435,7 @@ class MainWindow(QMainWindow):
         self.settings_service.save(self.settings)
         self.manager.maximum = self.settings.parallel_downloads
         self.notifications.enabled = self.settings.notifications
-        apply_theme(QApplication.instance(), self.settings.theme)
+        apply_theme(cast(QApplication, QApplication.instance()), self.settings.theme)
         self.manager.start_available()
         self.download_page.refresh_settings()
         # Le prénom paramétré alimente la salutation du dashboard : sans
@@ -445,7 +446,7 @@ class MainWindow(QMainWindow):
 
     def _on_color_scheme(self, *_args) -> None:
         if self.settings.theme == "system":
-            apply_theme(QApplication.instance(), "system")
+            apply_theme(cast(QApplication, QApplication.instance()), "system")
 
     # ---- misc --------------------------------------------------------------
     def _icon(self) -> QIcon:

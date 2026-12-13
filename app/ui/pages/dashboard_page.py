@@ -292,8 +292,11 @@ class DashboardPage(QWidget):
         self._stat_units: dict[str, QLabel] = {}
         for index, (key, label, icon_name, unit) in enumerate(keys):
             card = self._stat_card(label, icon_name)
-            self._stat_values[key] = card.findChild(QLabel, "statValue")
-            self._stat_units[key] = card.findChild(QLabel, "statUnit")
+            value_label = card.findChild(QLabel, "statValue")
+            unit_label = card.findChild(QLabel, "statUnit")
+            assert value_label is not None and unit_label is not None
+            self._stat_values[key] = value_label
+            self._stat_units[key] = unit_label
             self._stat_units[key].setText(unit)
             grid.addWidget(card, 0, index)
         grid.addWidget(self._build_success_card(), 0, 3)
@@ -436,7 +439,7 @@ class DashboardPage(QWidget):
 
         while self._recent_container_layout.count():
             item = self._recent_container_layout.takeAt(0)
-            widget = item.widget()
+            widget = item.widget() if item is not None else None
             if widget is not None:
                 widget.deleteLater()
         recent = entries[:5]

@@ -10,7 +10,7 @@ from PySide6.QtWidgets import QComboBox, QFrame, QLabel, QSizePolicy, QSpinBox, 
 from app.models.download_job import DownloadStatus
 from app.utils.paths import icon_path
 
-STATUS_LABELS = {
+STATUS_LABELS: dict[str, str] = {
     DownloadStatus.QUEUED: "En attente",
     DownloadStatus.RUNNING: "Téléchargement",
     DownloadStatus.PAUSED: "En pause",

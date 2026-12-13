@@ -384,6 +384,7 @@ class DownloadPage(QWidget):
             return None
         start = parse_timecode(self.section_start.text())
         end = parse_timecode(self.section_end.text())
+        assert self.media is not None  # garanti par _section_available
         duration = self.media.duration or 0  # _section_available garantit > 0
         if start >= end:
             raise ValueError("Le début de l’extrait doit précéder la fin.")
@@ -396,16 +397,17 @@ class DownloadPage(QWidget):
     def _effective_estimate(self) -> int | float | None:
         """Taille estimée du média, proratisée sur l'extrait choisi — sinon une
         VOD de 100 Go bloquerait le contrôle d'espace pour 10 minutes."""
-        estimated = self.media.estimated_size if self.media else None
-        if not estimated:
+        media = self.media
+        estimated = media.estimated_size if media else None
+        if not media or not estimated:
             return estimated
         try:
             section = self._section_range()
         except ValueError:
             return estimated
-        if not section or not self.media.duration:
+        if not section or not media.duration:
             return estimated
-        return estimated * (section[1] - section[0]) / self.media.duration
+        return estimated * (section[1] - section[0]) / media.duration
 
     def _is_audio(self) -> bool:
         return self.mode_audio.isChecked()
@@ -654,7 +656,7 @@ class DownloadPage(QWidget):
             if estimated
             else f"Espace libre : {free_text}"
         )
-        insufficient = bool(estimated) and free is not None and estimated * 1.1 > free
+        insufficient = bool(estimated) and free is not None and estimated is not None and estimated * 1.1 > free
         self.disk_info.setText(("⚠  " + text + "  —  espace insuffisant") if insufficient else text)
         self.disk_info.setStyleSheet("color: #FFB454;" if insufficient else "")
 

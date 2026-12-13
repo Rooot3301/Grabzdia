@@ -12,7 +12,7 @@ def parse_metadata(payload: str, original_url: str) -> MediaInfo:
         data: dict[str, Any] = json.loads(payload)
     except (json.JSONDecodeError, TypeError) as error:
         raise MetadataExtractionError("La réponse de yt-dlp est invalide.") from error
-    entries = data.get("entries")
+    entries: Any = data.get("entries")
     is_playlist = isinstance(entries, list)
     source = (next((e for e in entries if e), {}) if is_playlist else data) or {}
     formats = [MediaFormat(
