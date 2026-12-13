@@ -6,6 +6,15 @@ fenêtre « Quoi de neuf » celle de la version installée. Une section par
 version publiée (`## 1.3.0`, `## 1.3.0-evo.5`), écrite pour les utilisateurs.
 La publication d'une release échoue si sa section manque.
 
+## 1.3.1-evo.1
+
+### Coulisses
+
+- Grabzdia garde désormais, sur votre ordinateur uniquement, le compte de vos
+  téléchargements de l'année, sans limite de taille : le récap 2027 pourra
+  couvrir l'année entière, même si l'historique est vidé ou plafonné. Rien
+  n'est envoyé nulle part.
+
 ## 1.3.0
 
 ### Nouveautés

@@ -207,3 +207,25 @@ def test_window_job_finished_survives_a_broken_store(window, monkeypatch) -> Non
     monkeypatch.setattr(window.year_stats_service, "record", boom)
     window._job_finished(_job(status=DownloadStatus.COMPLETED, title="survit"))
     assert window.history_service.load()[0]["title"] == "survit"
+
+
+def test_transient_read_error_never_overwrites_the_year(
+    service: YearStatsService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Fichier verrouillé un instant (antivirus) : on saute ce comptage plutôt
+    que de réécrire l'année à partir de zéro."""
+    service.record(_entry())
+    service.record(_entry())
+    before = service.path.read_text(encoding="utf-8")
+    real_read = Path.read_text
+
+    def locked(self: Path, *args: Any, **kwargs: Any) -> str:
+        if self == service.path:
+            raise PermissionError("fichier verrouillé")
+        return real_read(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", locked)
+    service.record(_entry())
+    monkeypatch.setattr(Path, "read_text", real_read)
+    assert service.path.read_text(encoding="utf-8") == before
+    assert service.year(2027)["total"] == 2

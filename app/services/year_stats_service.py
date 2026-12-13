@@ -122,11 +122,17 @@ class YearStatsService:
 
     def load(self) -> dict[str, Any]:
         try:
-            raw = self.path.read_text(encoding="utf-8")
-        except FileNotFoundError:
-            return {}
+            return self._read()
         except OSError:
             logger.warning("Lecture des statistiques annuelles impossible : %s", self.path, exc_info=True)
+            return {}
+
+    def _read(self) -> dict[str, Any]:
+        """Comme `load`, mais une erreur de lecture (fichier verrouillé…) remonte :
+        `record` ne doit pas réécrire l'année à partir de zéro dans ce cas."""
+        try:
+            raw = self.path.read_text(encoding="utf-8")
+        except FileNotFoundError:
             return {}
         try:
             value = json.loads(raw)
@@ -152,7 +158,7 @@ class YearStatsService:
         try:
             if not isinstance(entry, dict) or counted_day(entry, self.tz) is None:
                 return
-            data = self.load()
+            data = self._read()
             if record_entry(data, entry, self.tz) is not None:
                 write_json_atomic(self.path, data)
         except Exception:
