@@ -297,3 +297,56 @@ def test_cancelled_queued_job_is_dropped_from_the_saved_queue(window):
 
     assert job.status == DownloadStatus.CANCELLED
     assert window.queue_service.load() == []
+
+
+# ---- Revue C1 / M4 : file entièrement en échec au lancement ------------------
+
+def _track(instance) -> dict[str, list[str]]:
+    """Ordre des signaux par tâche : « updated » / « finished »."""
+    events: dict[str, list[str]] = {}
+    instance.job_updated.connect(lambda job: events.setdefault(job.id, []).append("updated"))
+    instance.job_finished.connect(lambda job: events.setdefault(job.id, []).append("finished"))
+    return events
+
+
+def _assert_drained_once(jobs: list[DownloadJob], events: dict[str, list[str]]) -> None:
+    assert all(job.status == DownloadStatus.FAILED for job in jobs)
+    for job in jobs:
+        # Un seul état final, et aucune mise à jour périmée après lui.
+        assert events[job.id].count("finished") == 1
+        assert events[job.id][-1] == "finished"
+
+
+def test_hundreds_of_start_failures_drain_without_recursion(qtbot):
+    from app.services.binary_service import BinaryNotFoundError
+
+    class NoBinaries:
+        def locate(self, name: str) -> Path:
+            raise BinaryNotFoundError(f"{name}.exe est introuvable.")
+
+    instance = DownloadManager(binaries=NoBinaries(), maximum=2)
+    jobs = [_job() for _ in range(400)]
+    for job in jobs:
+        instance.enqueue(job, start=False)
+    events = _track(instance)
+
+    instance.start_available()
+
+    _assert_drained_once(jobs, events)
+    assert instance.runners == {}
+
+
+def test_synchronous_failed_to_start_drains_without_recursion(qtbot, monkeypatch):
+    # Sous Windows, QProcess.start() émet errorOccurred(FailedToStart) avant de rendre la main.
+    monkeypatch.setattr(QProcess, "start", lambda self: self.errorOccurred.emit(QProcess.ProcessError.FailedToStart))
+    instance = DownloadManager(binaries=FakeBinaries(), maximum=2)
+    jobs = [_job() for _ in range(400)]
+    for job in jobs:
+        instance.enqueue(job, start=False)
+    events = _track(instance)
+
+    instance.start_available()
+
+    _assert_drained_once(jobs, events)
+    assert all(job.error == "Impossible d’exécuter yt-dlp." for job in jobs)
+    assert instance.runners == {}

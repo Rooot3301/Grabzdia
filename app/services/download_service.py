@@ -328,6 +328,10 @@ class DownloadManager(QObject):
         self.maximum = maximum
         self.jobs: list[DownloadJob] = []
         self.runners: dict[str, DownloadRunner] = {}
+        # Vrai pendant start_available : un échec synchrone (failed émis depuis
+        # runner.start() ou QProcess.start()) y ré-entrerait par _failed et
+        # empilerait un cadre par tâche jusqu'au stack overflow natif.
+        self._starting = False
 
     def enqueue(self, job: DownloadJob, start: bool = True) -> None:
         self.jobs.append(job)
@@ -336,18 +340,26 @@ class DownloadManager(QObject):
             self.start_available()
 
     def start_available(self) -> None:
-        while len(self.runners) < self.maximum:
-            job = next((j for j in self.jobs if j.status == DownloadStatus.QUEUED), None)
-            if not job:
-                break
-            runner = DownloadRunner(job, self.binaries, self)
-            self.runners[job.id] = runner
-            runner.progress.connect(self._progress)
-            runner.finished.connect(self._complete)
-            runner.failed.connect(self._failed)
-            runner.output.connect(self.job_output)
-            runner.start()
-            self.job_updated.emit(job)
+        if self._starting:
+            return  # la boucle en cours reprendra la place libérée
+        self._starting = True
+        try:
+            while len(self.runners) < self.maximum:
+                job = next((j for j in self.jobs if j.status == DownloadStatus.QUEUED), None)
+                if not job:
+                    break
+                runner = DownloadRunner(job, self.binaries, self)
+                self.runners[job.id] = runner
+                runner.progress.connect(self._progress)
+                runner.finished.connect(self._complete)
+                runner.failed.connect(self._failed)
+                runner.output.connect(self.job_output)
+                runner.start()
+                # Échec synchrone : job_finished est déjà parti, pas de mise à jour périmée.
+                if self.runners.get(job.id) is runner:
+                    self.job_updated.emit(job)
+        finally:
+            self._starting = False
 
     def _progress(self, job_id: str, value: DownloadProgress) -> None:
         job = self.find(job_id)
