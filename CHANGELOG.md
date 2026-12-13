@@ -36,6 +36,8 @@ La publication d'une release échoue si sa section manque.
 - Une vidéo encore en attente peut être annulée.
 - Une analyse qui échoue n'affiche plus deux messages d'erreur.
 - L'aperçu n'affiche plus la miniature de la vidéo précédente.
+- La fenêtre de mise à jour attend que les fenêtres du démarrage soient
+  fermées au lieu de s'ouvrir par-dessus.
 - Accueil : lignes alignées, titres trop longs terminés par « … », et la liste
   défile quand la fenêtre est petite.
 

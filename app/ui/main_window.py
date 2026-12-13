@@ -84,6 +84,10 @@ class MainWindow(QMainWindow):
         self.manager = DownloadManager(self.binaries, self.settings.parallel_downloads, self)
         self.network = QNetworkAccessManager(self)
         self._thumbnail_generation = 0
+        # Une mise à jour trouvée au démarrage attend la fin de l'accueil,
+        # du Wrapped et du « Quoi de neuf » au lieu de s'empiler dessus.
+        self._startup_dialogs_done = False
+        self._pending_update: dict | None = None
         self.notifications = NotificationService(self._icon(), self)
         self.notifications.enabled = self.settings.notifications
 
@@ -528,8 +532,12 @@ class MainWindow(QMainWindow):
 
     def _after_welcome(self, first_install: bool) -> None:
         """Après l'accueil : le Wrapped s'il est dû, sinon le « Quoi de neuf »."""
-        wrapped_shown = bool(self._maybe_show_wrapped())
-        self._maybe_show_whats_new(first_install, wrapped_shown)
+        try:
+            wrapped_shown = bool(self._maybe_show_wrapped())
+            self._maybe_show_whats_new(first_install, wrapped_shown)
+        finally:
+            self._startup_dialogs_done = True
+            self._show_pending_update()
 
     def _maybe_show_whats_new(self, first_install: bool, wrapped_shown: bool) -> None:
         """Nouveautés de la version installée, une seule fois par version."""
@@ -613,9 +621,24 @@ class MainWindow(QMainWindow):
         if target:
             verb = "Retour à la version stable" if target.get("return_to_stable") else "Nouvelle version"
             self.settings_page.set_update_status(f"{verb} : {target['version']}")
-            UpdateDialog(target, self).exec()
+            if silent:
+                self._pending_update = target
+                self._show_pending_update()
+            else:
+                UpdateDialog(target, self).exec()
         elif not silent:
             self.settings_page.set_update_status(f"Grabzdia est à jour (version {__version__}).")
+
+    def _show_pending_update(self) -> None:
+        """Propose la mise à jour trouvée en silence, dès qu'aucune autre
+        fenêtre modale n'est ouverte (sinon on réessaie un peu plus tard)."""
+        if self._pending_update is None or not self._startup_dialogs_done:
+            return
+        if QApplication.activeModalWidget() is not None:
+            QTimer.singleShot(1000, self._show_pending_update)
+            return
+        target, self._pending_update = self._pending_update, None
+        UpdateDialog(target, self).exec()
 
     def _update_ytdlp(self, silent: bool = False) -> None:
         self._ytdlp_update_silent = silent
