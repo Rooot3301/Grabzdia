@@ -39,6 +39,7 @@ from app.ui.pages import DashboardPage, DownloadPage, HistoryPage, SettingsPage
 from app.ui.sidebar import Sidebar
 from app.ui.theme import apply_theme
 from app.ui.update_dialog import UpdateDialog
+from app.ui.widgets import ARCHIVED_DETAILS, ARCHIVED_LABEL, status_label
 from app.utils.filename import validate_output_template
 from app.utils.logging_utils import redact_secrets
 from app.utils.paths import app_icon_path, logo_path
@@ -341,8 +342,10 @@ class MainWindow(QMainWindow):
         # prochaine ouverture manuelle de la page Accueil.
         self.dashboard_page.refresh()
         self._persist_queue()
-        self.statusBar().showMessage(f"{job.title} : {job.status.value}", 8000)
-        if job.status == DownloadStatus.COMPLETED:
+        self.statusBar().showMessage(f"{job.title} : {status_label(job.status, job.already_archived)}", 8000)
+        if job.already_archived:
+            self.notifications.notify(ARCHIVED_LABEL, f"{job.title}\n{ARCHIVED_DETAILS}", success=True)
+        elif job.status == DownloadStatus.COMPLETED:
             self.notifications.notify("Téléchargement terminé", job.title, success=True)
         elif job.status == DownloadStatus.FAILED:
             self.notifications.notify("Téléchargement échoué", job.title, success=False)

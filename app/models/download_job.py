@@ -64,6 +64,9 @@ class DownloadJob:
     conversion: str = ""
     phase: str = ""
     encoder: str = ""
+    # Vrai quand yt-dlp a sauté le média, déjà noté dans l'archive anti-doublons :
+    # la tâche se termine sans erreur mais sans fichier (status COMPLETED).
+    already_archived: bool = False
 
     def has_section(self) -> bool:
         return self.section_end > self.section_start >= 0

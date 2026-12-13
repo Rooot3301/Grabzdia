@@ -18,7 +18,18 @@ STATUS_LABELS: dict[str, str] = {
     DownloadStatus.CANCELLED: "Annulé",
 }
 
+# Tâche terminée sans fichier : yt-dlp a sauté un média déjà dans l'archive.
+ARCHIVED_LABEL = "Déjà téléchargée"
+ARCHIVED_DETAILS = "Déjà dans l’archive anti-doublons : rien n’a été retéléchargé."
+
 MODE_LABELS = {"video": "Vidéo", "audio": "Audio"}
+
+
+def status_label(status: str, already_archived: bool = False) -> str:
+    """Libellé d'un statut (DownloadStatus ou sa valeur brute d'historique)."""
+    if already_archived and status == DownloadStatus.COMPLETED:
+        return ARCHIVED_LABEL
+    return STATUS_LABELS.get(status, status)
 
 
 def format_timestamp(value: str) -> str:

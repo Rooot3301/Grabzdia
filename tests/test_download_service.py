@@ -130,3 +130,123 @@ def test_failed_to_start_fails_once(manager):
     assert job.finished_at
     assert finished == [job]
     assert list(instance.runners) == [following.id]
+
+
+# ---- Bug 3 : vidéo sautée car déjà dans l'archive ----------------------------
+
+NORMAL = QProcess.ExitStatus.NormalExit
+
+
+class FakeOutput:
+    """QProcess réduit à sa sortie : bytes consommables, comme dans les autres tests."""
+
+    def __init__(self, out: bytes) -> None:
+        self.out = out
+
+    def readAllStandardOutput(self) -> bytes:  # noqa: N802 (API Qt)
+        data, self.out = self.out, b""
+        return data
+
+    def deleteLater(self) -> None:  # noqa: N802 (API Qt)
+        pass
+
+
+def _run_with_output(job: DownloadJob, out: bytes, code: int = 0):
+    from app.services.download_service import DownloadRunner
+
+    job.status = DownloadStatus.RUNNING
+    runner = DownloadRunner(job, binaries=FakeBinaries())
+    events: dict[str, list] = {"finished": [], "failed": [], "output": []}
+    runner.finished.connect(events["finished"].append)
+    runner.failed.connect(lambda _id, message: events["failed"].append(message))
+    runner.output.connect(events["output"].append)
+    runner.process = FakeOutput(out)  # type: ignore[assignment]
+    runner._read()
+    runner._done(code, NORMAL)
+    return runner, events
+
+
+def test_archive_jobs_ask_ytdlp_to_report_skips():
+    """--print rend yt-dlp silencieux (--quiet implicite) : sans --no-quiet, la
+    ligne « already been recorded in the archive » n'est jamais écrite."""
+    from app.services.download_service import DownloadRunner
+
+    assert "--no-quiet" in DownloadRunner(_job(use_archive=True), binaries=None).arguments()
+    assert "--no-quiet" not in DownloadRunner(_job(), binaries=None).arguments()
+
+
+@pytest.mark.parametrize("line", [
+    b"[download] jNQXAC9IVRw: has already been recorded in the archive\n",
+    b"[download] Me at the zoo has already been recorded in the archive\n",
+])
+def test_archive_skip_is_reported_honestly(qtbot, line):
+    job = _job(use_archive=True)
+    _runner, events = _run_with_output(job, line)
+
+    assert job.already_archived is True
+    assert job.status == DownloadStatus.COMPLETED
+    assert job.final_path == ""
+    assert events["finished"] == [job.id] and events["failed"] == []
+    # La ligne reste journalisée telle quelle.
+    assert events["output"] == [line.decode().strip()]
+
+
+def test_real_download_is_not_marked_archived(qtbot):
+    job = _job(use_archive=True)
+    _run_with_output(job, b"GZFILE:C:/v.mp4\n")
+    assert job.already_archived is False
+
+
+def test_archived_job_skips_conversion(qtbot, monkeypatch):
+    def boom(*_args, **_kwargs):
+        raise AssertionError("aucune conversion pour un média non téléchargé")
+
+    monkeypatch.setattr("app.services.download_service.ConversionRunner", boom)
+    job = _job(use_archive=True, conversion="edit")
+    _runner, events = _run_with_output(job, b"[download] x: has already been recorded in the archive\n")
+
+    assert job.already_archived and job.status == DownloadStatus.COMPLETED
+    assert "Fichier téléchargé introuvable : conversion ignorée." not in events["output"]
+
+
+def test_retry_clears_the_archived_flag(manager):
+    instance, _finished = manager
+    job = _job(already_archived=True, status=DownloadStatus.COMPLETED)
+    instance.jobs.append(job)
+    instance.retry(job.id)
+    assert job.already_archived is False
+
+
+def test_queue_item_shows_archived_without_file_actions(qtbot):
+    from app.ui.download_item_widget import DownloadItemWidget
+
+    job = _job(status=DownloadStatus.COMPLETED, already_archived=True, progress=100.0)
+    item = DownloadItemWidget(job)
+    qtbot.addWidget(item)
+
+    assert item.status.text() == "Déjà téléchargée"
+    assert "Déjà dans l’archive anti-doublons : rien n’a été retéléchargé." in item.details.text()
+    assert item.open.isHidden() and item.play.isHidden()
+
+
+def test_history_and_dashboard_label_archived_entries():
+    from app.ui.pages.dashboard_page import DashboardPage
+    from app.ui.pages.history_page import HistoryPage
+
+    entry = _job(status=DownloadStatus.COMPLETED, already_archived=True).to_dict()
+    assert HistoryPage._status_text(entry) == "Déjà téléchargée"
+    assert DashboardPage._status_pill(entry) == ("Déjà téléchargée", "completed")
+    legacy = _job(status=DownloadStatus.COMPLETED).to_dict()
+    del legacy["already_archived"]
+    assert HistoryPage._status_text(legacy) == "Terminé"
+
+
+def test_main_window_announces_an_archived_job(window, monkeypatch):
+    notes: list[tuple[str, str, bool]] = []
+    monkeypatch.setattr(window.notifications, "notify", lambda title, message, success=True: notes.append((title, message, success)))
+    job = _job(title="Ma vidéo", status=DownloadStatus.COMPLETED, already_archived=True)
+
+    window._job_finished(job)
+
+    assert window.statusBar().currentMessage() == "Ma vidéo : Déjà téléchargée"
+    assert notes == [("Déjà téléchargée", "Ma vidéo\nDéjà dans l’archive anti-doublons : rien n’a été retéléchargé.", True)]

@@ -6,7 +6,7 @@ from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QProgressBar, QPushBu
 from app.models.download_job import DownloadJob, DownloadStatus
 from app.services.conversion_service import ENCODER_LABELS, PRESET_LABELS
 from app.services.disk_service import DiskService
-from app.ui.widgets import STATUS_LABELS
+from app.ui.widgets import ARCHIVED_DETAILS, status_label
 from app.utils.timecode import format_timecode
 
 
@@ -62,7 +62,7 @@ class DownloadItemWidget(QFrame):
     def update_job(self, job: DownloadJob) -> None:
         self.title.setText(job.title)
         converting = job.status == DownloadStatus.RUNNING and job.phase == "convert"
-        self.status.setText("Conversion" if converting else STATUS_LABELS[job.status])
+        self.status.setText("Conversion" if converting else status_label(job.status, job.already_archived))
         self.status.setProperty("state", job.status.value)
         self.status.style().unpolish(self.status)
         self.status.style().polish(self.status)
@@ -75,10 +75,11 @@ class DownloadItemWidget(QFrame):
             details += f" · {PRESET_LABELS[job.conversion]}"
             if job.encoder in ENCODER_LABELS:
                 details += f" · {ENCODER_LABELS[job.encoder]}"
-        self.details.setText(details + (f"   {transfer}" if transfer else "") + (f" — {job.error}" if job.error else ""))
+        note = job.error or (ARCHIVED_DETAILS if job.already_archived else "")
+        self.details.setText(details + (f"   {transfer}" if transfer else "") + (f" — {note}" if note else ""))
         self.cancel.setVisible(job.status == DownloadStatus.RUNNING)
         self.retry.setVisible(job.status in {DownloadStatus.FAILED, DownloadStatus.CANCELLED})
-        self.open.setVisible(job.status == DownloadStatus.COMPLETED)
+        self.open.setVisible(job.status == DownloadStatus.COMPLETED and not job.already_archived)
         self.details_button.setVisible(job.status == DownloadStatus.FAILED and bool(job.error))
-        playable = job.status == DownloadStatus.COMPLETED and DiskService.resolve_media_path(job.final_path, job.destination) is not None
+        playable = job.status == DownloadStatus.COMPLETED and not job.already_archived and DiskService.resolve_media_path(job.final_path, job.destination) is not None
         self.play.setVisible(playable)

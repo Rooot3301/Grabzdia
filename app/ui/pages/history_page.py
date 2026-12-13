@@ -21,7 +21,7 @@ from app.models.download_job import DownloadStatus
 from app.services.disk_service import DiskService
 from app.services.explorer_service import ExplorerService
 from app.services.history_service import HistoryService
-from app.ui.widgets import MODE_LABELS, STATUS_LABELS, NoWheelComboBox, format_timestamp, page_header
+from app.ui.widgets import MODE_LABELS, NoWheelComboBox, format_timestamp, page_header, status_label
 
 
 class HistoryPage(QWidget):
@@ -165,7 +165,7 @@ class HistoryPage(QWidget):
         """« Échec — <motif> ». La colonne est bornée en pixels (voir __init__) : Qt
         ellipse tout seul si besoin, donc le motif n’est pas tronqué ici."""
         raw = str(entry.get("status", ""))
-        label = STATUS_LABELS.get(raw, raw)
+        label = status_label(raw, bool(entry.get("already_archived")))
         reason = str(entry.get("error", "")).strip()
         if raw != DownloadStatus.FAILED or not reason:
             return label

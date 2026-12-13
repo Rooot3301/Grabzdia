@@ -36,6 +36,9 @@ TAIL_LINES = 50
 # de flux pour ne garder que la ligne « time=… speed=… ».
 SECTION_FFMPEG_ARGS = "ffmpeg_i1:-hide_banner -loglevel error -stats"
 _EXT_SUFFIX = ".%(ext)s"
+# Ligne écrite par yt-dlp quand il saute un média déjà noté dans l'archive
+# (« [download] <id>: has already been recorded in the archive »).
+ARCHIVE_SKIP_MARKER = "has already been recorded in the archive"
 
 
 def section_output_template(template: str, start: int, end: int) -> str:
@@ -61,6 +64,7 @@ class DownloadRunner(QObject):
         self.cancelled = False
         self.converter: ConversionRunner | None = None
         self.tail: deque[str] = deque(maxlen=TAIL_LINES)
+        self.archive_skipped = False
 
     def arguments(self) -> list[str]:
         validate_media_url(self.job.url)
@@ -106,7 +110,10 @@ class DownloadRunner(QObject):
         # téléchargement complet) ni de SponsorBlock (segments horodatés sur la
         # vidéo entière, pas sur l'extrait).
         if self.job.use_archive and not section:
-            args += ["--download-archive", str(archive_path())]
+            # --print implique --quiet, qui tait la ligne « already been
+            # recorded in the archive » : sans --no-quiet, un média sauté
+            # finirait en « Terminé » sans fichier ni explication.
+            args += ["--download-archive", str(archive_path()), "--no-quiet"]
         if self.job.sponsorblock and not section:
             args += ["--sponsorblock-remove", SPONSORBLOCK_CATEGORIES]
         if self.job.subtitles:
@@ -136,6 +143,8 @@ class DownloadRunner(QObject):
     def start(self) -> None:
         self.job.phase = ""
         self.job.encoder = ""
+        self.job.already_archived = False
+        self.archive_skipped = False
         try:
             program = str(self.binaries.locate("yt-dlp"))
             arguments = self.arguments()
@@ -187,6 +196,8 @@ class DownloadRunner(QObject):
                     self.job.final_path = parsed.final_path
                 self.progress.emit(self.job.id, parsed)
             else:
+                if ARCHIVE_SKIP_MARKER in raw:
+                    self.archive_skipped = True
                 self.tail.append(raw)
                 self.output.emit(raw)
 
@@ -194,7 +205,10 @@ class DownloadRunner(QObject):
         if self.process:
             self.process.deleteLater()
             self.process = None
-        if code == 0 and not self.cancelled:
+        # Playlist : quelques entrées sautées mais d'autres téléchargées (un
+        # chemin final connu) restent un téléchargement normal.
+        archived = code == 0 and not self.cancelled and self.archive_skipped and not self.job.final_path
+        if code == 0 and not self.cancelled and not archived:
             source = self._conversion_source()
             if source:
                 self._start_conversion(source)
@@ -204,6 +218,7 @@ class DownloadRunner(QObject):
             self.job.status = DownloadStatus.CANCELLED
             self.failed.emit(self.job.id, "Téléchargement annulé.")
         elif code == 0:
+            self.job.already_archived = archived
             self.job.status = DownloadStatus.COMPLETED
             self.finished.emit(self.job.id)
         else:
@@ -373,6 +388,7 @@ class DownloadManager(QObject):
         job.error = ""
         job.error_hint = ""
         job.error_output = ""
+        job.already_archived = False
         job.progress = 0
         self.job_updated.emit(job)
         self.start_available()

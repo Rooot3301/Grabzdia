@@ -30,18 +30,18 @@ from app.services.history_service import HistoryService
 from app.services.wrapped_service import can_open, compute_wrapped, in_wrapped_period
 from app.ui.widgets import (
     MODE_LABELS,
-    STATUS_LABELS,
     CircleGauge,
     ElidedLabel,
     eyebrow_label,
     format_timestamp,
     load_icon,
+    status_label,
 )
 from app.utils.url_host import infer_thumbnail_url, source_label
 
 # Colonne fixe de la pastille d'état dans « Derniers téléchargements » : assez
-# large pour « Téléchargement », le libellé le plus long.
-STATUS_COLUMN_WIDTH = 128
+# large pour « Déjà téléchargée », le libellé le plus long.
+STATUS_COLUMN_WIDTH = 144
 
 # ---------- Salutation dynamique (dépendance : heure + username) --------------
 
@@ -660,7 +660,7 @@ class DashboardPage(QWidget):
             status = DownloadStatus(raw)
         except ValueError:
             return raw or "—", ""
-        return STATUS_LABELS[status], status.value
+        return status_label(status, bool(entry.get("already_archived"))), status.value
 
     def _kebab_menu(self, entry: dict[str, Any], parent: QWidget) -> QMenu:
         menu = QMenu(parent)
