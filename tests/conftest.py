@@ -38,6 +38,8 @@ def window(qtbot, monkeypatch):
     # Onboarding_completed=False par défaut → sans mock, chaque MainWindow
     # planifie une modale bloquante 200 ms après construction.
     monkeypatch.setattr(MainWindow, "_maybe_show_onboarding", lambda self: None, raising=False)
+    # Même chose pour le Wrapped : modale auto en période d'affichage.
+    monkeypatch.setattr(MainWindow, "_maybe_show_wrapped", lambda self: None, raising=False)
     win = MainWindow()
     qtbot.addWidget(win)
     return win

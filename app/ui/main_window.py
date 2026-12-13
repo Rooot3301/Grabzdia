@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import logging
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from typing import cast
 
@@ -33,6 +33,7 @@ from app.services.queue_service import QueueService
 from app.services.settings_service import SettingsService
 from app.services.taskbar_service import TaskbarProgress, average_progress
 from app.services.update_service import UpdateCheckWorker, choose_update
+from app.services.wrapped_service import compute_wrapped, mark_seen, should_auto_show
 from app.ui.error_dialog import ErrorDialog
 from app.ui.pages import DashboardPage, DownloadPage, HistoryPage, SettingsPage
 from app.ui.sidebar import Sidebar
@@ -138,6 +139,7 @@ class MainWindow(QMainWindow):
         self.dashboard_page.delete_entry_requested.connect(self._delete_history_entry)
         self.dashboard_page.open_folder_requested.connect(self._open_history_folder)
         self.dashboard_page.copy_url_requested.connect(self._copy_url_to_clipboard)
+        self.dashboard_page.wrapped_requested.connect(self.open_wrapped)
 
         self.download_page.analyze_requested.connect(self.metadata.analyze)
         self.download_page.job_ready.connect(self._on_job_ready)
@@ -503,6 +505,7 @@ class MainWindow(QMainWindow):
         que la modale se ferme, que l'utilisateur ait tapé quelque chose ou
         cliqué « Plus tard »)."""
         if self.settings.onboarding_completed:
+            self._maybe_show_wrapped()
             return
         from app.ui.onboarding_dialog import OnboardingDialog
 
@@ -512,6 +515,26 @@ class MainWindow(QMainWindow):
         self.settings.onboarding_completed = True
         self.settings_service.save(self.settings)
         self.dashboard_page.refresh()
+        self._maybe_show_wrapped()
+
+    def _today(self) -> date:
+        return date.today()
+
+    def _maybe_show_wrapped(self) -> None:
+        """Ouvre le Wrapped 2026 tout seul, une fois par type de build."""
+        stats = compute_wrapped(self.history_service.load(), self.settings.history_limit)
+        if should_auto_show(stats, self.settings, self._today(), __version__):
+            self.open_wrapped()
+
+    def open_wrapped(self) -> None:
+        """Ouvre le Wrapped ; « déjà vu » est enregistré quelle que soit la fermeture."""
+        from app.ui.wrapped_dialog import WrappedDialog
+
+        stats = compute_wrapped(self.history_service.load(), self.settings.history_limit)
+        dialog = WrappedDialog(stats, self.settings.display_name, self)
+        dialog.exec()
+        mark_seen(self.settings, __version__)
+        self.settings_service.save(self.settings)
 
     def _maybe_auto_update(self) -> None:
         if not self.settings.auto_update_ytdlp:

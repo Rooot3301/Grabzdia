@@ -3,11 +3,12 @@ from __future__ import annotations
 import contextlib
 import os
 import random
-from datetime import UTC, datetime, timedelta
+from collections.abc import Callable
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from PySide6.QtCore import QRectF, QSize, Qt, QUrl, Signal
-from PySide6.QtGui import QAction, QPainter, QPainterPath, QPixmap
+from PySide6.QtGui import QAction, QMouseEvent, QPainter, QPainterPath, QPixmap
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
 from PySide6.QtWidgets import (
     QFrame,
@@ -25,6 +26,7 @@ from PySide6.QtWidgets import (
 from app.models.application_settings import ApplicationSettings
 from app.models.download_job import DownloadStatus
 from app.services.history_service import HistoryService
+from app.services.wrapped_service import can_open, compute_wrapped
 from app.ui.widgets import (
     MODE_LABELS,
     STATUS_LABELS,
@@ -202,6 +204,15 @@ def _pluralize(count: int, singular: str) -> str:
 
 # ---------- Page --------------------------------------------------------------
 
+class _ClickableFrame(QFrame):
+    clicked = Signal()
+
+    def mouseReleaseEvent(self, event: QMouseEvent) -> None:
+        if event.button() == Qt.MouseButton.LeftButton and self.rect().contains(event.position().toPoint()):
+            self.clicked.emit()
+        super().mouseReleaseEvent(event)
+
+
 class DashboardPage(QWidget):
     """Accueil : salutation, KPI, actions rapides, derniers téléchargements.
 
@@ -219,11 +230,14 @@ class DashboardPage(QWidget):
     delete_entry_requested = Signal(str)
     open_folder_requested = Signal(object)
     copy_url_requested = Signal(str)
+    wrapped_requested = Signal()
 
     def __init__(self, history: HistoryService, settings: ApplicationSettings,
-                 parent: QWidget | None = None) -> None:
+                 parent: QWidget | None = None,
+                 today: Callable[[], date] = date.today) -> None:
         super().__init__(parent)
         self.history = history
+        self._today = today
         self.settings = settings
         # Cache local des miniatures téléchargées pendant la session.
         # Une entrée = un pixmap prêt à peindre, indexé par URL. On ne
@@ -238,6 +252,7 @@ class DashboardPage(QWidget):
         root.setSpacing(20)
 
         root.addWidget(self._build_header())
+        root.addWidget(self._build_wrapped_card())
         root.addLayout(self._build_stats_grid())
         root.addWidget(self._build_recent_card(), 1)
 
@@ -276,6 +291,30 @@ class DashboardPage(QWidget):
         cta_wrap.addStretch()
         row.addLayout(cta_wrap)
         return header
+
+    # ---- carte Wrapped -------------------------------------------------
+    def _build_wrapped_card(self) -> QWidget:
+        card = _ClickableFrame()
+        card.setObjectName("wrappedCard")
+        card.setCursor(Qt.CursorShape.PointingHandCursor)
+        card.clicked.connect(self.wrapped_requested)
+        row = QHBoxLayout(card)
+        row.setContentsMargins(0, 0, 16, 0)
+        row.setSpacing(14)
+        accent = QFrame()
+        accent.setObjectName("wrappedAccent")
+        accent.setFixedWidth(5)
+        row.addWidget(accent)
+        text = QLabel("Ton année 2026 sur Grabzdia")
+        text.setObjectName("wrappedTitle")
+        row.addWidget(text, 1)
+        arrow = QLabel("Voir mon Wrapped  →")
+        arrow.setObjectName("wrappedAction")
+        row.addWidget(arrow)
+        for child in (accent, text, arrow):
+            child.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.wrapped_card: QWidget = card
+        return card
 
     # ---- stats ---------------------------------------------------------
     def _build_stats_grid(self) -> QGridLayout:
@@ -430,6 +469,9 @@ class DashboardPage(QWidget):
         self._greeting_subtitle.setText(subtitle)
 
         entries = self.history.load()
+        self.wrapped_card.setVisible(
+            can_open(compute_wrapped(entries, self.settings.history_limit), self._today())
+        )
         stats = compute_stats(entries)
         for key in ("today", "week", "total"):
             self._stat_values[key].setText(str(stats[key]))
