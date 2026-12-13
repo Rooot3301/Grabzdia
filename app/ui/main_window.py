@@ -23,6 +23,7 @@ from app.models.media_info import MediaInfo
 from app.services.binary_service import BinaryService
 from app.services.bootstrap_service import COMPONENTS
 from app.services.bootstrap_worker import BootstrapWorker, start_worker
+from app.services.changelog_service import load_section, should_show_whats_new
 from app.services.disk_service import DiskService
 from app.services.download_service import DownloadManager
 from app.services.explorer_service import ExplorerService
@@ -510,8 +511,11 @@ class MainWindow(QMainWindow):
         que la modale se ferme, que l'utilisateur ait tapé quelque chose ou
         cliqué « Plus tard »)."""
         if self.settings.onboarding_completed:
-            self._maybe_show_wrapped()
+            self._after_welcome(first_install=False)
             return
+        # Sans historique, c'est une vraie première installation ; un ancien
+        # utilisateur (avant la 1.2.0) a déjà des téléchargements.
+        first_install = not self.history_service.load()
         from app.ui.onboarding_dialog import OnboardingDialog
 
         dialog = OnboardingDialog(self.settings.display_name, self)
@@ -520,19 +524,45 @@ class MainWindow(QMainWindow):
         self.settings.onboarding_completed = True
         self.settings_service.save(self.settings)
         self.dashboard_page.refresh()
-        self._maybe_show_wrapped()
+        self._after_welcome(first_install)
+
+    def _after_welcome(self, first_install: bool) -> None:
+        """Après l'accueil : le Wrapped s'il est dû, sinon le « Quoi de neuf »."""
+        wrapped_shown = bool(self._maybe_show_wrapped())
+        self._maybe_show_whats_new(first_install, wrapped_shown)
+
+    def _maybe_show_whats_new(self, first_install: bool, wrapped_shown: bool) -> None:
+        """Nouveautés de la version installée, une seule fois par version."""
+        try:
+            notes = load_section(__version__)
+            if notes and should_show_whats_new(
+                self.settings.last_seen_version, __version__, notes,
+                first_install=first_install, wrapped_shown=wrapped_shown,
+            ):
+                from app.ui.whats_new_dialog import WhatsNewDialog
+
+                dialog = WhatsNewDialog(__version__, notes, self)
+                dialog.exec()
+                dialog.deleteLater()
+        except Exception:  # comme le Wrapped : jamais bloquant au démarrage
+            logging.getLogger(__name__).exception("Quoi de neuf : affichage échoué")
+        if self.settings.last_seen_version != __version__:
+            self.settings.last_seen_version = __version__
+            self.settings_service.save(self.settings)
 
     def _today(self) -> date:
         return date.today()
 
-    def _maybe_show_wrapped(self) -> None:
-        """Ouvre le Wrapped 2026 tout seul, une fois par type de build."""
+    def _maybe_show_wrapped(self) -> bool:
+        """Ouvre le Wrapped 2026 tout seul, une fois par type de build ; True s'il s'est ouvert."""
         try:
             stats = compute_wrapped(self.history_service.load(), self.settings.history_limit)
             if should_auto_show(stats, self.settings, self._today(), __version__):
                 self.open_wrapped()
+                return True
         except Exception:  # un Wrapped en échec ne doit jamais bloquer le démarrage
             logging.getLogger(__name__).exception("Wrapped 2026 : affichage automatique échoué")
+        return False
 
     def open_wrapped(self) -> None:
         """Ouvre le Wrapped ; « déjà vu » est enregistré quelle que soit la fermeture."""

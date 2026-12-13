@@ -36,6 +36,8 @@ class ApplicationSettings:
     last_conversion: str = ""
     wrapped_2026_seen: bool = False
     wrapped_2026_seen_evo: bool = False
+    # Dernière version dont le « Quoi de neuf » a été traité (vu ou volontairement sauté).
+    last_seen_version: str = ""
 
     def __post_init__(self) -> None:
         default = str(default_download_dir())

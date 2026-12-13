@@ -19,6 +19,11 @@ jobs:
           python-version: "3.12"
       - name: Derive version from tag -> app/version.py
         run: python tools/set_version.py "${{ github.ref_name }}"
+      # Échoue tôt si CHANGELOG.md n'a pas de section pour ce tag : la fenêtre
+      # de mise à jour affiche ces notes, elles ne doivent jamais manquer.
+      - name: Release notes from CHANGELOG.md
+        shell: bash
+        run: python tools/release_notes.py "${{ github.ref_name }}" > release-notes.md
       - name: Install Inno Setup
         run: choco install innosetup --no-progress -y
       - name: Build app + installer
@@ -38,5 +43,5 @@ jobs:
         uses: softprops/action-gh-release@v3
         with:
           prerelease: ${{ steps.meta.outputs.prerelease }}
-          generate_release_notes: true
+          body_path: release-notes.md
           files: installer/Output/Grabzdia-Setup-${{ steps.meta.outputs.version }}.exe
