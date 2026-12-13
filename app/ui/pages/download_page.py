@@ -55,6 +55,10 @@ class DownloadPage(QWidget):
         super().__init__(parent)
         self.settings = settings
         self.media: MediaInfo | None = None
+        # URL dont self.media est l'analyse, et URL de la dernière analyse
+        # demandée : changer le champ invalide l'analyse (jamais l'ancienne vidéo).
+        self._media_url = ""
+        self._requested_url: str | None = None
         self.items: dict[str, DownloadItemWidget] = {}
         self._build()
         self._connect()
@@ -334,7 +338,7 @@ class DownloadPage(QWidget):
         self.batch.clicked.connect(self._open_batch)
         self.analyze.clicked.connect(self._emit_analyze)
         self.url.returnPressed.connect(self._emit_analyze)
-        self.url.textChanged.connect(self._update_actions)
+        self.url.textChanged.connect(self._url_changed)
         self.mode_group.idToggled.connect(lambda *_: self._mode_changed())
         self.browse_button.clicked.connect(self._browse)
         self.open_button.clicked.connect(lambda: self.open_requested.emit(""))
@@ -413,7 +417,26 @@ class DownloadPage(QWidget):
         return self.mode_audio.isChecked()
 
     def _emit_analyze(self) -> None:
-        self.analyze_requested.emit(self.url.text().strip(), self.playlist.isChecked())
+        self._requested_url = self.url.text().strip()
+        self.analyze_requested.emit(self._requested_url, self.playlist.isChecked())
+
+    def _url_changed(self, *_args) -> None:
+        if self.media is not None and self.url.text().strip() != self._media_url:
+            self._clear_media()
+        self._update_actions()
+
+    def _clear_media(self) -> None:
+        """Retour à l'état « aucun média analysé »."""
+        self.media = None
+        self._media_url = ""
+        self.thumbnail.clear()
+        self.thumbnail.setText("Aperçu")
+        self.platform_pill.setVisible(False)
+        self.media_title.setText("Aucun média analysé")
+        self.media_meta.setText("Les informations du média apparaîtront ici.")
+        self._section_changed()
+        self._apply_conversion_lock()
+        self._update_actions()
 
     def _mode_changed(self) -> None:
         audio = self._is_audio()
@@ -578,7 +601,11 @@ class DownloadPage(QWidget):
         self.spinner.setText("Analyse en cours…" if busy else "Astuce : glissez-déposez un lien ici.")
 
     def set_media(self, media: MediaInfo) -> None:
+        current = self.url.text().strip()
+        if self._requested_url is not None and current != self._requested_url:
+            return  # résultat d'une URL que l'utilisateur a remplacée entre-temps
         self.media = media
+        self._media_url = current
         # Jamais l'aperçu du média précédent : on repart du texte par défaut
         # jusqu'à ce que la nouvelle miniature arrive (si elle arrive).
         self.thumbnail.clear()
@@ -603,6 +630,8 @@ class DownloadPage(QWidget):
         self._update_disk_info()
 
     def set_thumbnail(self, pixmap: QPixmap) -> None:
+        if self.media is None:
+            return  # analyse invalidée pendant le chargement de la miniature
         self.thumbnail.setPixmap(pixmap)
 
     def update_job(self, job: DownloadJob) -> None:
