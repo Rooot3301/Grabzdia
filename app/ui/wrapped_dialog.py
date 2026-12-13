@@ -93,7 +93,7 @@ QLabel#wrappedTitle { font-size: 28pt; font-weight: 800; }
 QLabel#wrappedSubtitle { font-size: 16pt; font-weight: 600; color: rgba(255,255,255,0.90); }
 QLabel#wrappedBody { font-size: 13pt; color: rgba(255,255,255,0.82); }
 QLabel#wrappedFeature { font-size: 13pt; font-weight: 600; }
-QLabel#wrappedCrab { font-size: 32pt; }
+QLabel#wrappedCrab { font-size: 30pt; }
 QFrame#wrappedCard { background: rgba(255,255,255,0.11);
                      border: 1px solid rgba(255,255,255,0.18); border-radius: 16px; }
 QPushButton#wrappedPrimary { background: #FFFFFF; color: #3B2A99; border: none;
@@ -112,7 +112,7 @@ QLabel#wrappedDisplay { font-size: 38pt; }
 QLabel#wrappedTitle { font-size: 21pt; }
 QLabel#wrappedSubtitle { font-size: 14pt; }
 QLabel#wrappedBody, QLabel#wrappedFeature { font-size: 12pt; }
-QLabel#wrappedCrab { font-size: 26pt; }
+QLabel#wrappedCrab { font-size: 20pt; }
 """
 
 
@@ -494,7 +494,9 @@ class WrappedDialog(QDialog):
             keys.append("month")
         if s.platforms:
             keys.append("platform")
-        keys += ["mode", "new"]
+        if s.video_count + s.audio_count > 0:
+            keys.append("mode")
+        keys.append("new")
         if len(s.thumbnails) >= 4:
             keys.append("wall")
         keys.append("outro")
@@ -622,6 +624,7 @@ class WrappedDialog(QDialog):
         screen.add(_label("Rendez-vous en 2027.", "wrappedSubtitle"))
         close = _primary_button("Fermer")
         close.clicked.connect(self.accept)
+        self._outro_close = close
         screen.add(close, 22, center=True)
         self._outro = screen
         self._crab = _label("🦀", "wrappedCrab")
@@ -690,8 +693,10 @@ class WrappedDialog(QDialog):
         self._crab_done = True
         screen = self._outro
         self._crab.adjustSize()
-        # Tout en bas, sous le bouton « Fermer » ; les points restent dessus.
-        y = screen.height() - self._crab.height() - 6
+        # Dans la bande libre entre le bouton « Fermer » et les points.
+        band_top = self._outro_close.mapTo(screen, QPoint(0, self._outro_close.height())).y()
+        band_bottom = self._dots.y()
+        y = band_top + max(0, (band_bottom - band_top - self._crab.height()) // 2)
         walk = QPropertyAnimation(self._crab, b"pos", self)
         walk.setDuration(CRAB_MS)
         walk.setStartValue(QPoint(-self._crab.width() - 20, y))

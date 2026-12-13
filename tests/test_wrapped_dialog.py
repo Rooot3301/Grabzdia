@@ -132,3 +132,21 @@ def test_unreachable_thumbnails_do_not_crash(qtbot) -> None:
     qtbot.wait(500)
     dialog.reject()
     qtbot.wait(200)
+
+
+def test_mode_screen_skipped_without_video_or_audio(qtbot) -> None:
+    keys = _dialog(qtbot, _stats(video_count=0, audio_count=0)).screen_keys()
+    assert "mode" not in keys
+    assert "new" in keys
+
+
+def test_missing_logo_shows_nothing(qtbot, monkeypatch, tmp_path) -> None:
+    import app.ui.wrapped_dialog as module
+
+    monkeypatch.setattr(module, "wrapped_logo_path", lambda: tmp_path / "absent.png")
+    dialog = _dialog(qtbot)
+    for key in ("welcome", "outro"):
+        labels = dialog.screen_widget(key).findChildren(QLabel)
+        assert not any(
+            label.pixmap() is not None and not label.pixmap().isNull() for label in labels
+        ), key
