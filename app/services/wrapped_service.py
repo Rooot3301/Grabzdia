@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, tzinfo
 from typing import Any
 
 from app.models.application_settings import ApplicationSettings
@@ -59,16 +59,27 @@ def format_day(day: date) -> str:
     return f"{number} {month_name(day.month)}"
 
 
-def _finished_day(entry: dict[str, Any], year: int) -> date | None:
+def counted_day(entry: dict[str, Any], tz: tzinfo | None = None) -> date | None:
+    """Jour local de fin d'un téléchargement réellement fait, sinon None.
+
+    Seuls comptent les COMPLETED qui ne sont pas des sauts d'archive
+    (« Déjà téléchargé »). `tz` None = fuseau local de la machine. Règle
+    partagée avec les compteurs annuels (`year_stats_service`).
+    """
     if str(entry.get("status", "")) != DownloadStatus.COMPLETED.value:
         return None
     if entry.get("already_archived"):  # sauté par l'archive : rien de téléchargé
         return None
     try:
-        timestamp = datetime.fromisoformat(str(entry.get("finished_at", ""))).astimezone()
-    except (TypeError, ValueError):
+        timestamp = datetime.fromisoformat(str(entry.get("finished_at", ""))).astimezone(tz)
+    except (TypeError, ValueError, OverflowError):
         return None
-    return timestamp.date() if timestamp.year == year else None
+    return timestamp.date()
+
+
+def _finished_day(entry: dict[str, Any], year: int) -> date | None:
+    day = counted_day(entry)
+    return day if day is not None and day.year == year else None
 
 
 def _thumbnail_of(entry: dict[str, Any]) -> str:
@@ -83,6 +94,10 @@ def _positive_int(value: Any) -> int:
         return int(value)
     except (TypeError, ValueError):
         return 0
+
+
+def is_section(entry: dict[str, Any]) -> bool:
+    return _positive_int(entry.get("section_end")) > _positive_int(entry.get("section_start")) >= 0
 
 
 def share_percent(count: int, total: int) -> int:
@@ -123,7 +138,7 @@ def compute_wrapped(
         elif mode == "audio":
             audio_count += 1
 
-        if _positive_int(entry.get("section_end")) > _positive_int(entry.get("section_start")) >= 0:
+        if is_section(entry):
             section_count += 1
         if entry.get("conversion"):
             conversion_count += 1
