@@ -28,8 +28,9 @@ La publication d'une release échoue si sa section manque.
 - Un téléchargement qui ne peut pas démarrer échoue proprement, et la file
   passe au suivant au lieu de se bloquer.
 - Plus de doublon dans l'historique après une erreur ou une annulation.
-- Une vidéo déjà présente dans l'archive anti-doublons s'affiche « Déjà
-  téléchargé », avec la marche à suivre pour la retélécharger.
+- Avec le réglage « Éviter de télécharger deux fois le même média », une
+  vidéo déjà téléchargée s'affiche « Déjà téléchargé », avec la marche à
+  suivre pour la retélécharger.
 - Changer l'URL efface l'analyse précédente : impossible de télécharger
   l'ancienne vidéo par erreur.
 - Une vidéo encore en attente peut être annulée.
@@ -54,10 +55,10 @@ La publication d'une release échoue si sa section manque.
   l'application pouvait planter.
 - Plus de doublon ni de ligne fantôme dans l'historique après une erreur ou
   une annulation.
-- Une vidéo déjà présente dans l'archive anti-doublons s'affiche « Déjà
-  téléchargé » au lieu d'un faux « Terminé » sans fichier, avec la marche à
-  suivre pour la retélécharger. « Relancer » suit le réglage actuel de
-  l'archive.
+- Avec le réglage « Éviter de télécharger deux fois le même média », une
+  vidéo déjà téléchargée s'affiche « Déjà téléchargé » au lieu d'un faux
+  « Terminé » sans fichier, avec la marche à suivre pour la retélécharger.
+  « Relancer » suit la valeur actuelle de ce réglage.
 - Changer l'URL efface l'analyse précédente, et coller une autre URL pendant
   une analyse ne mélange plus les deux vidéos.
 - Une vidéo encore en attente peut être annulée, et ne repart pas au
