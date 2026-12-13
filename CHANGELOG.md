@@ -41,6 +41,17 @@ La publication d'une release échoue si sa section manque.
 - Accueil : lignes alignées, titres trop longs terminés par « … », et la liste
   défile quand la fenêtre est petite.
 
+## 1.3.0-evo.6
+
+Dernière beta avant la 1.3.0 : elle contient tout ce qui sortira en version
+stable.
+
+### Corrections
+
+- La fenêtre de mise à jour attend que les fenêtres du démarrage (accueil,
+  récap 2026, « Quoi de neuf ») soient fermées au lieu de s'ouvrir
+  par-dessus.
+
 ## 1.3.0-evo.5
 
 ### Nouveautés
