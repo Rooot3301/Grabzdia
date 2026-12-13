@@ -228,7 +228,8 @@ class MainWindow(QMainWindow):
 
     # ---- metadata / thumbnail ---------------------------------------------
     def _metadata_ready(self, media: MediaInfo) -> None:
-        self.download_page.set_media(media)
+        if not self.download_page.set_media(media):
+            return  # résultat périmé : ni miniature, ni annulation de celle en cours
         # Chaque analyse invalide les réponses de miniature encore en vol.
         self._thumbnail_generation += 1
         # The thumbnail URL comes from external metadata: only fetch over http(s)

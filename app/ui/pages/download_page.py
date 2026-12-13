@@ -59,6 +59,9 @@ class DownloadPage(QWidget):
         # demandée : changer le champ invalide l'analyse (jamais l'ancienne vidéo).
         self._media_url = ""
         self._requested_url: str | None = None
+        # Analyse en cours : MetadataService ignore toute demande tant qu'il
+        # tourne, la page ne doit donc pas croire qu'une 2e URL est analysée.
+        self._analyzing = False
         self.items: dict[str, DownloadItemWidget] = {}
         self._build()
         self._connect()
@@ -417,7 +420,10 @@ class DownloadPage(QWidget):
         return self.mode_audio.isChecked()
 
     def _emit_analyze(self) -> None:
+        if self._analyzing:
+            return  # Entrée / glisser-déposer pendant une analyse : ignoré, comme par le service
         self._requested_url = self.url.text().strip()
+        self._analyzing = True
         self.analyze_requested.emit(self._requested_url, self.playlist.isChecked())
 
     def _url_changed(self, *_args) -> None:
@@ -597,13 +603,16 @@ class DownloadPage(QWidget):
 
     # ---- public API used by the window ------------------------------------
     def set_busy(self, busy: bool) -> None:
+        self._analyzing = busy
         self.analyze.setEnabled(not busy)
         self.spinner.setText("Analyse en cours…" if busy else "Astuce : glissez-déposez un lien ici.")
 
-    def set_media(self, media: MediaInfo) -> None:
+    def set_media(self, media: MediaInfo) -> bool:
+        """Affiche le résultat d'analyse ; False s'il est écarté (périmé)."""
+        self._analyzing = False
         current = self.url.text().strip()
         if self._requested_url is not None and current != self._requested_url:
-            return  # résultat d'une URL que l'utilisateur a remplacée entre-temps
+            return False  # résultat d'une URL que l'utilisateur a remplacée entre-temps
         self.media = media
         self._media_url = current
         # Jamais l'aperçu du média précédent : on repart du texte par défaut
@@ -628,6 +637,7 @@ class DownloadPage(QWidget):
         self._apply_conversion_lock()
         self._update_actions()
         self._update_disk_info()
+        return True
 
     def set_thumbnail(self, pixmap: QPixmap) -> None:
         if self.media is None:

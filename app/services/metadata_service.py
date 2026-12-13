@@ -26,7 +26,7 @@ class MetadataService(QObject):
     def analyze(self, url: str, playlist: bool = False) -> None:
         if self.process and self.process.state() != QProcess.ProcessState.NotRunning: return
         try: self.url = validate_media_url(url); program = str(self.binaries.locate("yt-dlp"))
-        except Exception as error: self.failed.emit(str(error)); return
+        except Exception as error: self._fail(str(error)); return  # busy_changed(False) : la page se déverrouille
         args = ["--dump-single-json", "--no-warnings", "--yes-playlist" if playlist else "--no-playlist", self.url]
         self.process = QProcess(self); self.process.setProgram(program); self.process.setArguments(args)
         self.process.setProcessEnvironment(_utf8_environment())
