@@ -310,7 +310,8 @@ class MainWindow(QMainWindow):
             embed_metadata=bool(entry.get("embed_metadata", True)),
             embed_thumbnail=bool(entry.get("embed_thumbnail", True)),
             playlist=bool(entry.get("playlist", False)),
-            use_archive=bool(entry.get("use_archive", False)),
+            # Réglage actuel, pas celui de l’époque : « décochez l’archive » doit marcher.
+            use_archive=self.settings.use_download_archive,
             thumbnail_url=str(entry.get("thumbnail_url", "")),
             section_start=int(entry.get("section_start") or 0),
             section_end=int(entry.get("section_end") or 0),

@@ -79,6 +79,9 @@ class DownloadItemWidget(QFrame):
             if job.encoder in ENCODER_LABELS:
                 details += f" · {ENCODER_LABELS[job.encoder]}"
         note = job.error or (ARCHIVED_DETAILS if job.already_archived else "")
+        # Passage à la ligne seulement pour une note : pendant le téléchargement,
+        # la ligne change à chaque tick et la carte sauterait de hauteur.
+        self.details.setWordWrap(bool(note))
         self.details.setText(details + (f"   {transfer}" if transfer else "") + (f" — {note}" if note else ""))
         self.cancel.setVisible(job.status in {DownloadStatus.RUNNING, DownloadStatus.QUEUED, DownloadStatus.PAUSED})
         self.retry.setVisible(job.status in {DownloadStatus.FAILED, DownloadStatus.CANCELLED})

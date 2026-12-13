@@ -30,7 +30,7 @@ class MetadataService(QObject):
         args = ["--dump-single-json", "--no-warnings", "--yes-playlist" if playlist else "--no-playlist", self.url]
         self.process = QProcess(self); self.process.setProgram(program); self.process.setArguments(args)
         self.process.setProcessEnvironment(_utf8_environment())
-        self.process.finished.connect(self._finished); self.process.errorOccurred.connect(lambda _: self._fail("Impossible d’exécuter yt-dlp."))
+        self.process.finished.connect(self._finished); self.process.errorOccurred.connect(self._process_error)
         self.busy_changed.emit(True); self.process.start()
 
     def _finished(self, code: int, _status: QProcess.ExitStatus) -> None:
@@ -43,6 +43,12 @@ class MetadataService(QObject):
             try: self.succeeded.emit(parse_metadata(output, self.url))
             except Exception as exc: self.failed.emit(str(exc))
         self.process.deleteLater(); self.process = None
+
+    def _process_error(self, error: QProcess.ProcessError) -> None:
+        # Crashed (et le kill de cancel) est suivi de finished, qui conclut :
+        # le signaler ici afficherait deux erreurs pour une seule analyse.
+        if error == QProcess.ProcessError.FailedToStart:
+            self._fail("Impossible d’exécuter yt-dlp.")
 
     def _fail(self, message: str) -> None: self.busy_changed.emit(False); self.failed.emit(message)
 
