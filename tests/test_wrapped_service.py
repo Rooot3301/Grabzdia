@@ -57,6 +57,14 @@ def test_only_completed_entries_of_the_year_count() -> None:
     assert compute_wrapped(entries, 500).total == 1
 
 
+def test_archive_skips_are_not_counted() -> None:
+    """« Déjà téléchargée » (archive anti-doublons) : rien n'a été téléchargé."""
+    entries = [_at(3, 1), _at(3, 2, already_archived=True)]
+    stats = compute_wrapped(entries, 500)
+    assert stats.total == 1
+    assert stats.record_day_count == 1
+
+
 def test_invalid_or_missing_fields_are_ignored() -> None:
     no_url = _at(5, 1)
     del no_url["url"]

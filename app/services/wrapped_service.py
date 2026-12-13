@@ -62,6 +62,8 @@ def format_day(day: date) -> str:
 def _finished_day(entry: dict[str, Any], year: int) -> date | None:
     if str(entry.get("status", "")) != DownloadStatus.COMPLETED.value:
         return None
+    if entry.get("already_archived"):  # sauté par l'archive : rien de téléchargé
+        return None
     try:
         timestamp = datetime.fromisoformat(str(entry.get("finished_at", ""))).astimezone()
     except (TypeError, ValueError):
