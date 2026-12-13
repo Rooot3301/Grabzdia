@@ -1,6 +1,6 @@
-"""Generate assets/Grabzdia.ico from assets/logo.svg.
+"""Generate assets/Grabzdia.ico from assets/logo.png.
 
-Rasterizes the SVG logo to several sizes with PySide6 (no extra dependency)
+Scales the PNG logo (1024 px, transparent) to several sizes with PySide6 (no extra dependency)
 and packs them into a multi-resolution Windows .ico file (PNG-compressed
 entries, supported by Vista and later). Run from the project root:
 
@@ -16,19 +16,13 @@ from pathlib import Path
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QBuffer, QByteArray, Qt  # noqa: E402
-from PySide6.QtGui import QGuiApplication, QImage, QPainter  # noqa: E402
-from PySide6.QtSvg import QSvgRenderer  # noqa: E402
+from PySide6.QtGui import QGuiApplication, QImage  # noqa: E402
 
 SIZES = [16, 24, 32, 48, 64, 128, 256]
 
 
-def render_png(renderer: QSvgRenderer, size: int) -> bytes:
-    image = QImage(size, size, QImage.Format.Format_ARGB32)
-    image.fill(Qt.GlobalColor.transparent)
-    painter = QPainter(image)
-    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-    renderer.render(painter)
-    painter.end()
+def render_png(source: QImage, size: int) -> bytes:
+    image = source.scaled(size, size, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
     storage = QByteArray()
     buffer = QBuffer(storage)
     buffer.open(QBuffer.OpenModeFlag.WriteOnly)
@@ -52,15 +46,16 @@ def build_ico(pngs: list[tuple[int, bytes]]) -> bytes:
 
 def main() -> int:
     root = Path(__file__).resolve().parent
-    svg = root / "logo.svg"
+    logo = root / "logo.png"
     target = root / "Grabzdia.ico"
     app = QGuiApplication.instance() or QGuiApplication(sys.argv)
     _ = app  # keep the application alive while rendering
-    renderer = QSvgRenderer(str(svg))
-    if not renderer.isValid():
-        print(f"SVG invalide : {svg}", file=sys.stderr)
+    source = QImage(str(logo))
+    if source.isNull():
+        print(f"Image invalide : {logo}", file=sys.stderr)
         return 1
-    pngs = [(size, render_png(renderer, size)) for size in SIZES]
+    source = source.convertToFormat(QImage.Format.Format_ARGB32)
+    pngs = [(size, render_png(source, size)) for size in SIZES]
     target.write_bytes(build_ico(pngs))
     print(f"Écrit {target} ({target.stat().st_size} octets, {len(SIZES)} tailles)")
     return 0

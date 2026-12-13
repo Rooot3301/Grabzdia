@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import contextlib
 from collections import deque
 from datetime import UTC, datetime
+from pathlib import Path
 
 from PySide6.QtCore import QObject, QProcess, QProcessEnvironment, QTimer, Signal
 
@@ -15,15 +17,37 @@ def _utf8_environment() -> QProcessEnvironment:
 
 from app.constants import FINAL_PATH_PREFIX, PROGRESS_PREFIX, SPONSORBLOCK_CATEGORIES
 from app.models.download_job import DownloadJob, DownloadStatus
+from app.models.download_progress import DownloadProgress
 from app.parsers.error_parser import diagnose
-from app.parsers.progress_parser import parse_progress
+from app.parsers.progress_parser import parse_ffmpeg_progress, parse_progress
 from app.services.binary_service import BinaryService
+from app.services.conversion_runner import ConversionRunner
+from app.services.disk_service import DiskService
 from app.services.format_service import FormatService
 from app.utils.filename import validate_output_template
 from app.utils.paths import archive_path
+from app.utils.process_output import decode_output
+from app.utils.timecode import filename_stamp, format_timecode
 from app.utils.url_validator import validate_media_url
 
 TAIL_LINES = 50
+# Extrait : yt-dlp délègue à FFmpeg, qui n'affiche sa progression que si on
+# sort du mode silencieux ; on coupe son en-tête (URL signées, IP) et ses infos
+# de flux pour ne garder que la ligne « time=… speed=… ».
+SECTION_FFMPEG_ARGS = "ffmpeg_i1:-hide_banner -loglevel error -stats"
+_EXT_SUFFIX = ".%(ext)s"
+# Ligne écrite par yt-dlp quand il saute un média déjà noté dans l'archive
+# (« [download] <id>: has already been recorded in the archive »).
+ARCHIVE_SKIP_MARKER = "has already been recorded in the archive"
+
+
+def section_output_template(template: str, start: int, end: int) -> str:
+    """Ajoute « [extrait 00h05m00s-00h10m00s] » avant l'extension : sinon
+    l'extrait porte le même nom que la vidéo entière et l'écrase."""
+    position = template.rfind(_EXT_SUFFIX)
+    if position < 0:
+        return template
+    return f"{template[:position]} [extrait {filename_stamp(start, end)}]{template[position:]}"
 
 
 class DownloadRunner(QObject):
@@ -38,11 +62,17 @@ class DownloadRunner(QObject):
         self.binaries = binaries
         self.process: QProcess | None = None
         self.cancelled = False
+        self.converter: ConversionRunner | None = None
         self.tail: deque[str] = deque(maxlen=TAIL_LINES)
+        self.archive_skipped = False
 
     def arguments(self) -> list[str]:
         validate_media_url(self.job.url)
         validate_output_template(self.job.filename_template)
+        section = self.job.has_section()
+        template = self.job.filename_template
+        if section:
+            template = section_output_template(template, self.job.section_start, self.job.section_end)
         args = [
             "--newline",
             "--progress",
@@ -53,10 +83,17 @@ class DownloadRunner(QObject):
             "--paths",
             self.job.destination,
             "--output",
-            self.job.filename_template,
+            template,
             "--continue",
             "--part",
         ]
+        if section:
+            start, end = format_timecode(self.job.section_start), format_timecode(self.job.section_end)
+            args += [
+                "--download-sections", f"*{start}-{end}",
+                "--no-quiet",
+                "--downloader-args", SECTION_FFMPEG_ARGS,
+            ]
         # Les versions récentes de yt-dlp délèguent la résolution des URL
         # YouTube (SABR / EJS) à un runtime JavaScript ; sans ça on tombe
         # systématiquement sur HTTP 403. On force deno via son chemin
@@ -69,9 +106,15 @@ class DownloadRunner(QObject):
                 pass
         if not self.job.playlist:
             args.append("--no-playlist")
-        if self.job.use_archive:
-            args += ["--download-archive", str(archive_path())]
-        if self.job.sponsorblock:
+        # Pour un extrait : pas d'archive (l'id noté bloquerait ensuite le
+        # téléchargement complet) ni de SponsorBlock (segments horodatés sur la
+        # vidéo entière, pas sur l'extrait).
+        if self.job.use_archive and not section:
+            # --print implique --quiet, qui tait la ligne « already been
+            # recorded in the archive » : sans --no-quiet, un média sauté
+            # finirait en « Terminé » sans fichier ni explication.
+            args += ["--download-archive", str(archive_path()), "--no-quiet"]
+        if self.job.sponsorblock and not section:
             args += ["--sponsorblock-remove", SPONSORBLOCK_CATEGORIES]
         if self.job.subtitles:
             args.append("--write-subs")
@@ -98,11 +141,19 @@ class DownloadRunner(QObject):
         return args
 
     def start(self) -> None:
+        self.job.phase = ""
+        self.job.encoder = ""
+        self.job.already_archived = False
+        self.archive_skipped = False
         try:
             program = str(self.binaries.locate("yt-dlp"))
             arguments = self.arguments()
         except Exception as error:
-            self.failed.emit(self.job.id, str(error))
+            # La tâche doit quitter QUEUED avant le signal : sinon le manager
+            # la reprend aussitôt dans start_available et reboucle sans fin.
+            self.job.status = DownloadStatus.FAILED
+            self.job.finished_at = datetime.now(UTC).isoformat()
+            self.failed.emit(self.job.id, str(error) or "Impossible de lancer le téléchargement.")
             return
         self.job.status = DownloadStatus.RUNNING
         self.process = QProcess(self)
@@ -112,27 +163,62 @@ class DownloadRunner(QObject):
         self.process.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
         self.process.readyReadStandardOutput.connect(self._read)
         self.process.finished.connect(self._done)
-        self.process.errorOccurred.connect(lambda _: self.failed.emit(self.job.id, "Impossible d’exécuter yt-dlp."))
+        self.process.errorOccurred.connect(self._process_error)
         self.process.start()
+
+    def _process_error(self, error: QProcess.ProcessError) -> None:
+        # Seul FailedToStart est terminal : pour Crashed (dont le kill d'une
+        # annulation), Timedout, ReadError… QProcess émet ensuite `finished`,
+        # et c'est _done qui fixe l'état final, une seule fois.
+        if error != QProcess.ProcessError.FailedToStart:
+            return
+        if self.process:
+            self.process.deleteLater()
+            self.process = None
+        self.job.finished_at = datetime.now(UTC).isoformat()
+        if self.cancelled:
+            self.job.status = DownloadStatus.CANCELLED
+            self.failed.emit(self.job.id, "Téléchargement annulé.")
+            return
+        self.job.status = DownloadStatus.FAILED
+        self.failed.emit(self.job.id, "Impossible d’exécuter yt-dlp.")
 
     def _read(self) -> None:
         assert self.process
-        for raw in bytes(self.process.readAllStandardOutput()).decode("utf-8", "replace").splitlines():
+        section_seconds = self.job.section_length()
+        for raw in decode_output(self.process.readAllStandardOutput()).splitlines():
             parsed = parse_progress(raw)
+            if parsed is None and section_seconds:
+                # Stats FFmpeg (~2/s) : progression seulement, jamais dans les logs.
+                parsed = parse_ffmpeg_progress(raw, section_seconds)
             if parsed:
                 if parsed.final_path:
                     self.job.final_path = parsed.final_path
                 self.progress.emit(self.job.id, parsed)
             else:
+                if ARCHIVE_SKIP_MARKER in raw:
+                    self.archive_skipped = True
                 self.tail.append(raw)
                 self.output.emit(raw)
 
     def _done(self, code: int, _status: QProcess.ExitStatus) -> None:
+        if self.process:
+            self.process.deleteLater()
+            self.process = None
+        # Playlist : quelques entrées sautées mais d'autres téléchargées (un
+        # chemin final connu) restent un téléchargement normal.
+        archived = code == 0 and not self.cancelled and self.archive_skipped and not self.job.final_path
+        if code == 0 and not self.cancelled and not archived:
+            source = self._conversion_source()
+            if source:
+                self._start_conversion(source)
+                return
         self.job.finished_at = datetime.now(UTC).isoformat()
         if self.cancelled:
             self.job.status = DownloadStatus.CANCELLED
             self.failed.emit(self.job.id, "Téléchargement annulé.")
         elif code == 0:
+            self.job.already_archived = archived
             self.job.status = DownloadStatus.COMPLETED
             self.finished.emit(self.job.id)
         else:
@@ -141,11 +227,83 @@ class DownloadRunner(QObject):
             self.job.error_hint = diagnosis.hint
             self.job.error_output = diagnosis.raw
             self.failed.emit(self.job.id, diagnosis.reason)
-        if self.process:
-            self.process.deleteLater()
-            self.process = None
+
+    # ---- conversion après téléchargement ------------------------------------
+    def _conversion_source(self) -> Path | None:
+        """Fichier à convertir, ou None si aucune conversion n'est à faire."""
+        # Playlist : une seule tâche pour N fichiers, seul le dernier chemin est
+        # connu — on ne convertit pas plutôt que de n'en convertir qu'un.
+        if not self.job.conversion or self.job.mode != "video" or self.job.playlist:
+            return None
+        found = DiskService.resolve_media_path(self.job.final_path, self.job.destination)
+        if not found:
+            self.output.emit("Fichier téléchargé introuvable : conversion ignorée.")
+            return None
+        return Path(found)
+
+    def _start_conversion(self, source: Path) -> None:
+        job = self.job
+        job.phase = "convert"
+        job.progress = 0.0
+        job.speed = job.eta = job.downloaded = job.total = ""
+        self.progress.emit(job.id, DownloadProgress())
+        self.converter = ConversionRunner(source, job.conversion, self.binaries, self)
+        self.converter.progress.connect(lambda value: self.progress.emit(job.id, value))
+        self.converter.output.connect(self.output)
+        self.converter.encoder_chosen.connect(lambda encoder: setattr(job, "encoder", encoder))
+        self.converter.finished.connect(self._conversion_finished)
+        self.converter.failed.connect(self._conversion_failed)
+        self.converter.start()
+
+    def _conversion_finished(self, final_path: str, _note: str) -> None:
+        self.job.final_path = final_path
+        self.job.phase = ""
+        self.job.progress = 100.0
+        self.job.finished_at = datetime.now(UTC).isoformat()
+        self.job.status = DownloadStatus.COMPLETED
+        self.finished.emit(self.job.id)
+
+    def _conversion_failed(self, reason: str, details: str) -> None:
+        self.job.phase = ""
+        self.job.finished_at = datetime.now(UTC).isoformat()
+        self.job.status = DownloadStatus.FAILED
+        self.job.error_hint = (
+            "Le fichier téléchargé est intact. Relancez, ou choisissez « Aucune » conversion."
+        )
+        self.job.error_output = details
+        self.failed.emit(self.job.id, reason)
+
+    def _detach_converter(self) -> None:
+        """Coupe le relai du converter : après annulation, ffmpeg peut encore
+        émettre quelques lignes avant de mourir, elles ne doivent plus toucher
+        la tâche (ni une relance qui réutilise le même objet DownloadJob)."""
+        assert self.converter
+        for signal in (self.converter.progress, self.converter.output, self.converter.encoder_chosen,
+                       self.converter.finished, self.converter.failed):
+            with contextlib.suppress(RuntimeError, TypeError):
+                signal.disconnect()
+
+    def shutdown(self) -> None:
+        """Fermeture de l'appli : arrêter sans changer l'état de la tâche, qui
+        reste RUNNING, est sauvegardée et reprendra au prochain lancement."""
+        if self.converter:
+            self._detach_converter()
+            self.converter.abort()
+            return
+        self.cancel()
 
     def cancel(self) -> None:
+        if self.converter:
+            if self.job.status == DownloadStatus.CANCELLED:
+                return
+            self.cancelled = True
+            self._detach_converter()
+            self.converter.cancel()
+            self.job.phase = ""
+            self.job.finished_at = datetime.now(UTC).isoformat()
+            self.job.status = DownloadStatus.CANCELLED
+            self.failed.emit(self.job.id, "Téléchargement annulé.")
+            return
         if not self.process:
             return
         self.cancelled = True
@@ -170,6 +328,10 @@ class DownloadManager(QObject):
         self.maximum = maximum
         self.jobs: list[DownloadJob] = []
         self.runners: dict[str, DownloadRunner] = {}
+        # Vrai pendant start_available : un échec synchrone (failed émis depuis
+        # runner.start() ou QProcess.start()) y ré-entrerait par _failed et
+        # empilerait un cadre par tâche jusqu'au stack overflow natif.
+        self._starting = False
 
     def enqueue(self, job: DownloadJob, start: bool = True) -> None:
         self.jobs.append(job)
@@ -178,20 +340,28 @@ class DownloadManager(QObject):
             self.start_available()
 
     def start_available(self) -> None:
-        while len(self.runners) < self.maximum:
-            job = next((j for j in self.jobs if j.status == DownloadStatus.QUEUED), None)
-            if not job:
-                break
-            runner = DownloadRunner(job, self.binaries, self)
-            self.runners[job.id] = runner
-            runner.progress.connect(self._progress)
-            runner.finished.connect(self._complete)
-            runner.failed.connect(self._failed)
-            runner.output.connect(self.job_output)
-            runner.start()
-            self.job_updated.emit(job)
+        if self._starting:
+            return  # la boucle en cours reprendra la place libérée
+        self._starting = True
+        try:
+            while len(self.runners) < self.maximum:
+                job = next((j for j in self.jobs if j.status == DownloadStatus.QUEUED), None)
+                if not job:
+                    break
+                runner = DownloadRunner(job, self.binaries, self)
+                self.runners[job.id] = runner
+                runner.progress.connect(self._progress)
+                runner.finished.connect(self._complete)
+                runner.failed.connect(self._failed)
+                runner.output.connect(self.job_output)
+                runner.start()
+                # Échec synchrone : job_finished est déjà parti, pas de mise à jour périmée.
+                if self.runners.get(job.id) is runner:
+                    self.job_updated.emit(job)
+        finally:
+            self._starting = False
 
-    def _progress(self, job_id: str, value: object) -> None:
+    def _progress(self, job_id: str, value: DownloadProgress) -> None:
         job = self.find(job_id)
         job.progress = value.percent
         job.speed = value.speed
@@ -219,10 +389,18 @@ class DownloadManager(QObject):
         runner = self.runners.get(job_id)
         if runner:
             runner.cancel()
-        else:
-            job = self.find(job_id)
-            job.status = DownloadStatus.CANCELLED
-            self.job_updated.emit(job)
+            return
+        job = self.find(job_id)
+        if job.status not in {DownloadStatus.QUEUED, DownloadStatus.PAUSED}:
+            return
+        # Tâche pas encore lancée : on la sort de la file comme une annulation
+        # normale (job_finished → historique et file sauvegardée sans elle,
+        # sinon elle reprendrait au prochain lancement).
+        job.status = DownloadStatus.CANCELLED
+        job.finished_at = datetime.now(UTC).isoformat()
+        job.error = "Téléchargement annulé."
+        self.job_updated.emit(job)
+        self.job_finished.emit(job)
 
     def retry(self, job_id: str) -> None:
         job = self.find(job_id)
@@ -230,6 +408,7 @@ class DownloadManager(QObject):
         job.error = ""
         job.error_hint = ""
         job.error_output = ""
+        job.already_archived = False
         job.progress = 0
         self.job_updated.emit(job)
         self.start_available()
@@ -239,4 +418,4 @@ class DownloadManager(QObject):
 
     def shutdown(self) -> None:
         for runner in list(self.runners.values()):
-            runner.cancel()
+            runner.shutdown()

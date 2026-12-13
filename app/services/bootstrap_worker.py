@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import tempfile
 from pathlib import Path
+from typing import Any, Protocol
 
 from PySide6.QtCore import QObject, QThread, Signal
 
@@ -146,7 +147,17 @@ class BootstrapWorker(QObject):
             raise RuntimeError("deno a été téléchargé mais ne s'exécute pas.")
 
 
-def start_worker(parent: QObject, worker: BootstrapWorker) -> QThread:
+class ThreadWorker(Protocol):
+    """A QObject exposing ``run()`` and a ``finished`` signal."""
+
+    finished: Any
+
+    def run(self) -> None: ...
+    def moveToThread(self, thread: QThread, /) -> Any: ...
+    def deleteLater(self) -> None: ...
+
+
+def start_worker(parent: QObject, worker: ThreadWorker) -> QThread:
     """Move worker to a new QThread and start it. Caller must keep a reference."""
     thread = QThread(parent)
     worker.moveToThread(thread)

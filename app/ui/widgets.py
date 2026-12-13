@@ -2,15 +2,14 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from PySide6.QtCore import QRectF, Qt
-from PySide6.QtGui import QColor, QConicalGradient, QFont, QIcon, QPainter, QPen, QPixmap, QWheelEvent
-from PySide6.QtSvg import QSvgRenderer
-from PySide6.QtWidgets import QComboBox, QFrame, QLabel, QSpinBox, QVBoxLayout, QWidget
+from PySide6.QtCore import QEvent, QRectF, Qt
+from PySide6.QtGui import QColor, QConicalGradient, QFont, QGuiApplication, QIcon, QPainter, QPen, QPixmap, QWheelEvent
+from PySide6.QtWidgets import QComboBox, QFrame, QLabel, QSizePolicy, QSpinBox, QVBoxLayout, QWidget
 
 from app.models.download_job import DownloadStatus
-from app.utils.paths import icon_path
+from app.utils.paths import icon_path, logo_path
 
-STATUS_LABELS = {
+STATUS_LABELS: dict[str, str] = {
     DownloadStatus.QUEUED: "En attente",
     DownloadStatus.RUNNING: "Téléchargement",
     DownloadStatus.PAUSED: "En pause",
@@ -19,7 +18,21 @@ STATUS_LABELS = {
     DownloadStatus.CANCELLED: "Annulé",
 }
 
+# Tâche terminée sans fichier : yt-dlp a sauté un média déjà dans l'archive.
+ARCHIVED_LABEL = "Déjà téléchargé"
+ARCHIVED_DETAILS = (
+    "Déjà dans l’archive anti-doublons : rien n’a été retéléchargé. "
+    "Pour le retélécharger, décochez « Éviter de télécharger deux fois le même média » dans Paramètres."
+)
+
 MODE_LABELS = {"video": "Vidéo", "audio": "Audio"}
+
+
+def status_label(status: str, already_archived: bool = False) -> str:
+    """Libellé d'un statut (DownloadStatus ou sa valeur brute d'historique)."""
+    if already_archived and status == DownloadStatus.COMPLETED:
+        return ARCHIVED_LABEL
+    return STATUS_LABELS.get(status, status)
 
 
 def format_timestamp(value: str) -> str:
@@ -39,16 +52,57 @@ def load_icon(name: str) -> QIcon:
     return QIcon(str(icon_path(name)))
 
 
-def render_svg(path: str, size: int) -> QPixmap:
-    """Rasterize an SVG file to a transparent square pixmap of the given size."""
-    renderer = QSvgRenderer(path)
-    pixmap = QPixmap(size, size)
-    pixmap.fill(Qt.GlobalColor.transparent)
-    painter = QPainter(pixmap)
-    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-    renderer.render(painter)
-    painter.end()
+def render_logo(size: int) -> QPixmap:
+    """Logo Grabzdia (PNG 1024 px) réduit à `size` px logiques, net sur les
+    écrans à mise à l'échelle (rendu à la densité de l'écran principal)."""
+    screen = QGuiApplication.primaryScreen()
+    ratio = screen.devicePixelRatio() if screen is not None else 1.0
+    source = QPixmap(str(logo_path()))
+    if source.isNull():
+        return QPixmap()
+    side = max(1, round(size * ratio))
+    pixmap = source.scaled(side, side, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+    pixmap.setDevicePixelRatio(ratio)
     return pixmap
+
+
+class ElidedLabel(QLabel):
+    """QLabel sur une ligne qui termine par « … » au lieu de couper net, avec le
+    texte complet en info-bulle. Il ne réclame aucune largeur : il prend celle
+    que le layout lui laisse, sans pousser les colonnes voisines."""
+
+    def __init__(self, text: str = "", parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._full_text = ""
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        self.setWordWrap(False)
+        self.set_full_text(text)
+
+    def set_full_text(self, text: str) -> None:
+        self._full_text = text
+        self.setToolTip(text)
+        self._elide()
+
+    def full_text(self) -> str:
+        return self._full_text
+
+    def resizeEvent(self, event) -> None:  # noqa: N802 (API Qt)
+        super().resizeEvent(event)
+        self._elide()
+
+    def changeEvent(self, event) -> None:  # noqa: N802 (API Qt)
+        super().changeEvent(event)
+        # La feuille de style (taille/graisse de police) peut arriver après coup.
+        if event.type() in (QEvent.Type.FontChange, QEvent.Type.StyleChange):
+            self._elide()
+
+    def _elide(self) -> None:
+        width = self.contentsRect().width()
+        text = self._full_text if width <= 0 else self.fontMetrics().elidedText(
+            self._full_text, Qt.TextElideMode.ElideRight, width
+        )
+        if text != self.text():
+            super().setText(text)
 
 
 class NoWheelComboBox(QComboBox):

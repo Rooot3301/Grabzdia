@@ -60,7 +60,7 @@ class DiskService:
         return None
 
     @staticmethod
-    def human_size(num: int | None) -> str:
+    def human_size(num: int | float | None) -> str:
         if not num or num < 0:
             return "—"
         size = float(num)
@@ -71,7 +71,7 @@ class DiskService:
         return f"{size:.1f} To"
 
     @staticmethod
-    def validate_destination(value: str, expected_size: int | None = None) -> Path:
+    def validate_destination(value: str, expected_size: int | float | None = None) -> Path:
         path = Path(value).expanduser()
         if "\x00" in value: raise InvalidDestinationError("Le chemin contient un caractère invalide.")
         try: path.mkdir(parents=True, exist_ok=True)

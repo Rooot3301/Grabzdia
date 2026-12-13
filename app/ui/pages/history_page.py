@@ -1,10 +1,8 @@
 from __future__ import annotations
 
-from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import Qt, QUrl, Signal
-from PySide6.QtGui import QDesktopServices
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QHBoxLayout,
@@ -21,8 +19,9 @@ from PySide6.QtWidgets import (
 
 from app.models.download_job import DownloadStatus
 from app.services.disk_service import DiskService
+from app.services.explorer_service import ExplorerService
 from app.services.history_service import HistoryService
-from app.ui.widgets import MODE_LABELS, STATUS_LABELS, NoWheelComboBox, format_timestamp, page_header
+from app.ui.widgets import MODE_LABELS, NoWheelComboBox, format_timestamp, page_header, status_label
 
 
 class HistoryPage(QWidget):
@@ -156,7 +155,9 @@ class HistoryPage(QWidget):
                 if column == 4:
                     item.setToolTip(self._status_tooltip(entry))
                 self.table.setItem(row, column, item)
-            self.table.item(row, 0).setData(Qt.ItemDataRole.UserRole, entry.get("final_path") or entry.get("destination", ""))
+            first = self.table.item(row, 0)
+            assert first is not None
+            first.setData(Qt.ItemDataRole.UserRole, entry.get("final_path") or entry.get("destination", ""))
         self._update_buttons()
 
     @staticmethod
@@ -164,7 +165,7 @@ class HistoryPage(QWidget):
         """« Échec — <motif> ». La colonne est bornée en pixels (voir __init__) : Qt
         ellipse tout seul si besoin, donc le motif n’est pas tronqué ici."""
         raw = str(entry.get("status", ""))
-        label = STATUS_LABELS.get(raw, raw)
+        label = status_label(raw, bool(entry.get("already_archived")))
         reason = str(entry.get("error", "")).strip()
         if raw != DownloadStatus.FAILED or not reason:
             return label
@@ -210,11 +211,9 @@ class HistoryPage(QWidget):
             self.redownload_requested.emit(entry)
 
     def open_folder(self, *_args) -> None:
-        item = self.table.item(self.table.currentRow(), 0) if self.table.currentRow() >= 0 else None
-        if item:
-            value = Path(item.data(Qt.ItemDataRole.UserRole))
-            folder = value if value.is_dir() else value.parent
-            QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
+        entry = self._current_entry()
+        if entry:
+            ExplorerService.reveal(str(entry.get("final_path") or ""), str(entry.get("destination") or ""))
 
     def clear(self) -> None:
         if self.table.rowCount() == 0:

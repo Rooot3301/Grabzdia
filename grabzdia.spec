@@ -6,7 +6,8 @@ root = Path(SPECPATH)
 # yt-dlp, ffmpeg and ffprobe are downloaded on first run into a writable
 # per-user directory, so they are intentionally NOT bundled here. Only the
 # application and its assets ship in the distribution.
-datas = [(str(root / "assets"), "assets")]
+# CHANGELOG.md alimente la fenêtre « Quoi de neuf » (lu hors ligne).
+datas = [(str(root / "assets"), "assets"), (str(root / "CHANGELOG.md"), ".")]
 icon = root / "assets" / "Grabzdia.ico"
 
 a = Analysis(

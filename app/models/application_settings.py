@@ -33,6 +33,11 @@ class ApplicationSettings:
     last_subtitles: bool = False
     last_embed_metadata: bool = True
     last_embed_thumbnail: bool = True
+    last_conversion: str = ""
+    wrapped_2026_seen: bool = False
+    wrapped_2026_seen_evo: bool = False
+    # Dernière version dont le « Quoi de neuf » a été traité (vu ou volontairement sauté).
+    last_seen_version: str = ""
 
     def __post_init__(self) -> None:
         default = str(default_download_dir())

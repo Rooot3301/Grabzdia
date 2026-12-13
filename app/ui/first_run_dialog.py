@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from PySide6.QtCore import QThread
 from PySide6.QtWidgets import (
     QDialog,
     QHBoxLayout,
@@ -21,8 +22,8 @@ class FirstRunDialog(QDialog):
     def __init__(self, components: list[Component], parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.components = components
-        self._thread = None
-        self._worker = None
+        self._thread: QThread | None = None
+        self._worker: BootstrapWorker | None = None
 
         self.setWindowTitle("Installation des composants")
         self.setModal(True)

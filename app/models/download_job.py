@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from enum import StrEnum
+from typing import Any
 from uuid import uuid4
 
 
@@ -53,6 +54,25 @@ class DownloadJob:
     # les métadonnées du média (ce qui peut échouer si la vidéo a été
     # supprimée entre-temps).
     thumbnail_url: str = ""
+    # Extrait à télécharger, en secondes depuis le début du média. 0/0 (ou
+    # fin ≤ début) = média entier. Voir has_section().
+    section_start: int = 0
+    section_end: int = 0
+    # Conversion après téléchargement : "" (aucune), "edit" (Montage H.264)
+    # ou "compact" (Compacte H.265). `phase` vaut "convert" pendant la
+    # conversion (la tâche reste RUNNING) ; `encoder` = encodeur FFmpeg utilisé.
+    conversion: str = ""
+    phase: str = ""
+    encoder: str = ""
+    # Vrai quand yt-dlp a sauté le média, déjà noté dans l'archive anti-doublons :
+    # la tâche se termine sans erreur mais sans fichier (status COMPLETED).
+    already_archived: bool = False
+
+    def has_section(self) -> bool:
+        return self.section_end > self.section_start >= 0
+
+    def section_length(self) -> int:
+        return self.section_end - self.section_start if self.has_section() else 0
 
     def to_dict(self) -> dict[str, object]:
         data = asdict(self)
@@ -62,7 +82,7 @@ class DownloadJob:
     @classmethod
     def from_dict(cls, data: dict[str, object]) -> DownloadJob:
         allowed = cls.__dataclass_fields__.keys()
-        kwargs = {key: data[key] for key in allowed if key in data}
+        kwargs: dict[str, Any] = {key: data[key] for key in allowed if key in data}
         if "status" in kwargs and not isinstance(kwargs["status"], DownloadStatus):
             kwargs["status"] = DownloadStatus(str(kwargs["status"]))
         return cls(**kwargs)

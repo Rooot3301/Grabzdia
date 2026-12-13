@@ -4,7 +4,7 @@ import os
 import tempfile
 from pathlib import Path
 
-from PySide6.QtCore import QObject, QUrl, Signal
+from PySide6.QtCore import QObject, QThread, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QApplication,
@@ -46,8 +46,8 @@ class UpdateDialog(QDialog):
     def __init__(self, info: dict, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.info = info
-        self._thread = None
-        self._worker = None
+        self._thread: QThread | None = None
+        self._worker: InstallerDownloadWorker | None = None
 
         returning = bool(info.get("return_to_stable"))
 

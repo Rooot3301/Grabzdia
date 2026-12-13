@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import logging
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
+from typing import cast
 
 from PySide6.QtCore import QEasingCurve, QPropertyAnimation, QTimer, QUrl
 from PySide6.QtGui import QAction, QDesktopServices, QIcon, QKeySequence, QPixmap
@@ -22,8 +23,10 @@ from app.models.media_info import MediaInfo
 from app.services.binary_service import BinaryService
 from app.services.bootstrap_service import COMPONENTS
 from app.services.bootstrap_worker import BootstrapWorker, start_worker
+from app.services.changelog_service import load_section, should_show_whats_new
 from app.services.disk_service import DiskService
 from app.services.download_service import DownloadManager
+from app.services.explorer_service import ExplorerService
 from app.services.history_service import HistoryService
 from app.services.metadata_service import MetadataService
 from app.services.notification_service import NotificationService
@@ -31,11 +34,13 @@ from app.services.queue_service import QueueService
 from app.services.settings_service import SettingsService
 from app.services.taskbar_service import TaskbarProgress, average_progress
 from app.services.update_service import UpdateCheckWorker, choose_update
+from app.services.wrapped_service import compute_wrapped, mark_seen, should_auto_show
 from app.ui.error_dialog import ErrorDialog
 from app.ui.pages import DashboardPage, DownloadPage, HistoryPage, SettingsPage
 from app.ui.sidebar import Sidebar
 from app.ui.theme import apply_theme
 from app.ui.update_dialog import UpdateDialog
+from app.ui.widgets import ARCHIVED_DETAILS, ARCHIVED_LABEL, status_label
 from app.utils.filename import validate_output_template
 from app.utils.logging_utils import redact_secrets
 from app.utils.paths import app_icon_path, logo_path
@@ -78,6 +83,11 @@ class MainWindow(QMainWindow):
         self.metadata = MetadataService(self.binaries, self)
         self.manager = DownloadManager(self.binaries, self.settings.parallel_downloads, self)
         self.network = QNetworkAccessManager(self)
+        self._thumbnail_generation = 0
+        # Une mise à jour trouvée au démarrage attend la fin de l'accueil,
+        # du Wrapped et du « Quoi de neuf » au lieu de s'empiler dessus.
+        self._startup_dialogs_done = False
+        self._pending_update: dict | None = None
         self.notifications = NotificationService(self._icon(), self)
         self.notifications.enabled = self.settings.notifications
 
@@ -135,6 +145,7 @@ class MainWindow(QMainWindow):
         self.dashboard_page.delete_entry_requested.connect(self._delete_history_entry)
         self.dashboard_page.open_folder_requested.connect(self._open_history_folder)
         self.dashboard_page.copy_url_requested.connect(self._copy_url_to_clipboard)
+        self.dashboard_page.wrapped_requested.connect(self.open_wrapped)
 
         self.download_page.analyze_requested.connect(self.metadata.analyze)
         self.download_page.job_ready.connect(self._on_job_ready)
@@ -168,7 +179,7 @@ class MainWindow(QMainWindow):
         self.notifications.activated.connect(self._raise_window)
 
         app = QApplication.instance()
-        if app is not None:
+        if isinstance(app, QApplication):
             app.styleHints().colorSchemeChanged.connect(self._on_color_scheme)
 
     def _shortcuts(self) -> None:
@@ -222,18 +233,40 @@ class MainWindow(QMainWindow):
 
     # ---- metadata / thumbnail ---------------------------------------------
     def _metadata_ready(self, media: MediaInfo) -> None:
-        self.download_page.set_media(media)
+        if not self.download_page.set_media(media):
+            return  # résultat périmé : ni miniature, ni annulation de celle en cours
+        # Chaque analyse invalide les réponses de miniature encore en vol.
+        self._thumbnail_generation += 1
         # The thumbnail URL comes from external metadata: only fetch over http(s)
         # (never file://, data:, or other schemes).
-        if QUrl(media.thumbnail_url).scheme().lower() in ("http", "https"):
-            reply = self.network.get(QNetworkRequest(QUrl(media.thumbnail_url)))
-            reply.finished.connect(lambda r=reply: self._thumbnail_ready(r))
+        candidates = [
+            url for url in (media.thumbnail_candidates or [media.thumbnail_url])
+            if QUrl(url).scheme().lower() in ("http", "https")
+        ]
+        self._fetch_thumbnail(media, candidates, self._thumbnail_generation)
 
-    def _thumbnail_ready(self, reply: QNetworkReply) -> None:
-        pixmap = QPixmap()
-        if pixmap.loadFromData(reply.readAll()):
-            self.download_page.set_thumbnail(pixmap)
+    def _fetch_thumbnail(self, media: MediaInfo, candidates: list[str], generation: int) -> None:
+        if not candidates:
+            return
+        url, rest = candidates[0], candidates[1:]
+        self._request_thumbnail(url, lambda reply: self._thumbnail_ready(reply, media, url, rest, generation))
+
+    def _request_thumbnail(self, url: str, on_done) -> None:
+        reply = self.network.get(QNetworkRequest(QUrl(url)))
+        reply.finished.connect(lambda r=reply: on_done(r))
+
+    def _thumbnail_ready(self, reply: QNetworkReply, media: MediaInfo, url: str, rest: list[str], generation: int) -> None:
+        data = reply.readAll()
         reply.deleteLater()
+        if generation != self._thumbnail_generation:
+            return  # réponse d'une analyse précédente
+        pixmap = QPixmap()
+        if pixmap.loadFromData(data) and not pixmap.isNull():
+            # L'URL qui marche est retenue : le job (historique, Accueil) la reprend.
+            media.thumbnail_url = url
+            self.download_page.set_thumbnail(pixmap)
+        else:
+            self._fetch_thumbnail(media, rest, generation)
 
     # ---- queue persistence -------------------------------------------------
     def _restore_queue(self) -> None:
@@ -282,8 +315,12 @@ class MainWindow(QMainWindow):
             embed_metadata=bool(entry.get("embed_metadata", True)),
             embed_thumbnail=bool(entry.get("embed_thumbnail", True)),
             playlist=bool(entry.get("playlist", False)),
-            use_archive=bool(entry.get("use_archive", False)),
+            # Réglage actuel, pas celui de l’époque : « décochez l’archive » doit marcher.
+            use_archive=self.settings.use_download_archive,
             thumbnail_url=str(entry.get("thumbnail_url", "")),
+            section_start=int(entry.get("section_start") or 0),
+            section_end=int(entry.get("section_end") or 0),
+            conversion=str(entry.get("conversion") or ""),
         )
         self.manager.enqueue(job, True)
         self._persist_queue()
@@ -312,8 +349,10 @@ class MainWindow(QMainWindow):
         # prochaine ouverture manuelle de la page Accueil.
         self.dashboard_page.refresh()
         self._persist_queue()
-        self.statusBar().showMessage(f"{job.title} : {job.status.value}", 8000)
-        if job.status == DownloadStatus.COMPLETED:
+        self.statusBar().showMessage(f"{job.title} : {status_label(job.status, job.already_archived)}", 8000)
+        if job.already_archived:
+            self.notifications.notify(ARCHIVED_LABEL, f"{job.title}\n{ARCHIVED_DETAILS}", success=True)
+        elif job.status == DownloadStatus.COMPLETED:
             self.notifications.notify("Téléchargement terminé", job.title, success=True)
         elif job.status == DownloadStatus.FAILED:
             self.notifications.notify("Téléchargement échoué", job.title, success=False)
@@ -352,7 +391,13 @@ class MainWindow(QMainWindow):
         self._player.activateWindow()
 
     def _open_target(self, job_id: str) -> None:
-        target = self.manager.find(job_id).destination if job_id else self.download_page.destination.text()
+        if job_id:
+            job = self.manager.find(job_id)
+            if ExplorerService.reveal(job.final_path, job.destination):
+                return
+            target = job.destination
+        else:
+            target = self.download_page.destination.text()
         try:
             QDesktopServices.openUrl(QUrl.fromLocalFile(str(DiskService.validate_destination(target))))
         except Exception as error:
@@ -373,12 +418,7 @@ class MainWindow(QMainWindow):
         self.dashboard_page.refresh()
 
     def _open_history_folder(self, entry: dict) -> None:
-        target = entry.get("final_path") or entry.get("destination") or ""
-        if not target:
-            return
-        path = Path(target)
-        folder = path if path.is_dir() else path.parent
-        QDesktopServices.openUrl(QUrl.fromLocalFile(str(folder)))
+        ExplorerService.reveal(str(entry.get("final_path") or ""), str(entry.get("destination") or ""))
 
     def _copy_url_to_clipboard(self, url: str) -> None:
         if not url:
@@ -407,7 +447,7 @@ class MainWindow(QMainWindow):
         self.settings_service.save(self.settings)
         self.manager.maximum = self.settings.parallel_downloads
         self.notifications.enabled = self.settings.notifications
-        apply_theme(QApplication.instance(), self.settings.theme)
+        apply_theme(cast(QApplication, QApplication.instance()), self.settings.theme)
         self.manager.start_available()
         self.download_page.refresh_settings()
         # Le prénom paramétré alimente la salutation du dashboard : sans
@@ -418,7 +458,7 @@ class MainWindow(QMainWindow):
 
     def _on_color_scheme(self, *_args) -> None:
         if self.settings.theme == "system":
-            apply_theme(QApplication.instance(), "system")
+            apply_theme(cast(QApplication, QApplication.instance()), "system")
 
     # ---- misc --------------------------------------------------------------
     def _icon(self) -> QIcon:
@@ -475,7 +515,11 @@ class MainWindow(QMainWindow):
         que la modale se ferme, que l'utilisateur ait tapé quelque chose ou
         cliqué « Plus tard »)."""
         if self.settings.onboarding_completed:
+            self._after_welcome(first_install=False)
             return
+        # Sans historique, c'est une vraie première installation ; un ancien
+        # utilisateur (avant la 1.2.0) a déjà des téléchargements.
+        first_install = not self.history_service.load()
         from app.ui.onboarding_dialog import OnboardingDialog
 
         dialog = OnboardingDialog(self.settings.display_name, self)
@@ -484,6 +528,60 @@ class MainWindow(QMainWindow):
         self.settings.onboarding_completed = True
         self.settings_service.save(self.settings)
         self.dashboard_page.refresh()
+        self._after_welcome(first_install)
+
+    def _after_welcome(self, first_install: bool) -> None:
+        """Après l'accueil : le Wrapped s'il est dû, sinon le « Quoi de neuf »."""
+        try:
+            wrapped_shown = bool(self._maybe_show_wrapped())
+            self._maybe_show_whats_new(first_install, wrapped_shown)
+        finally:
+            self._startup_dialogs_done = True
+            self._show_pending_update()
+
+    def _maybe_show_whats_new(self, first_install: bool, wrapped_shown: bool) -> None:
+        """Nouveautés de la version installée, une seule fois par version."""
+        try:
+            notes = load_section(__version__)
+            if notes and should_show_whats_new(
+                self.settings.last_seen_version, __version__, notes,
+                first_install=first_install, wrapped_shown=wrapped_shown,
+            ):
+                from app.ui.whats_new_dialog import WhatsNewDialog
+
+                dialog = WhatsNewDialog(__version__, notes, self)
+                dialog.exec()
+                dialog.deleteLater()
+        except Exception:  # comme le Wrapped : jamais bloquant au démarrage
+            logging.getLogger(__name__).exception("Quoi de neuf : affichage échoué")
+        if self.settings.last_seen_version != __version__:
+            self.settings.last_seen_version = __version__
+            self.settings_service.save(self.settings)
+
+    def _today(self) -> date:
+        return date.today()
+
+    def _maybe_show_wrapped(self) -> bool:
+        """Ouvre le Wrapped 2026 tout seul, une fois par type de build ; True s'il s'est ouvert."""
+        try:
+            stats = compute_wrapped(self.history_service.load(), self.settings.history_limit)
+            if should_auto_show(stats, self.settings, self._today(), __version__):
+                self.open_wrapped()
+                return True
+        except Exception:  # un Wrapped en échec ne doit jamais bloquer le démarrage
+            logging.getLogger(__name__).exception("Wrapped 2026 : affichage automatique échoué")
+        return False
+
+    def open_wrapped(self) -> None:
+        """Ouvre le Wrapped ; « déjà vu » est enregistré quelle que soit la fermeture."""
+        from app.ui.wrapped_dialog import WrappedDialog
+
+        stats = compute_wrapped(self.history_service.load(), self.settings.history_limit)
+        dialog = WrappedDialog(stats, self.settings.display_name, self)
+        dialog.exec()
+        dialog.deleteLater()
+        mark_seen(self.settings, __version__)
+        self.settings_service.save(self.settings)
 
     def _maybe_auto_update(self) -> None:
         if not self.settings.auto_update_ytdlp:
@@ -523,9 +621,24 @@ class MainWindow(QMainWindow):
         if target:
             verb = "Retour à la version stable" if target.get("return_to_stable") else "Nouvelle version"
             self.settings_page.set_update_status(f"{verb} : {target['version']}")
-            UpdateDialog(target, self).exec()
+            if silent:
+                self._pending_update = target
+                self._show_pending_update()
+            else:
+                UpdateDialog(target, self).exec()
         elif not silent:
             self.settings_page.set_update_status(f"Grabzdia est à jour (version {__version__}).")
+
+    def _show_pending_update(self) -> None:
+        """Propose la mise à jour trouvée en silence, dès qu'aucune autre
+        fenêtre modale n'est ouverte (sinon on réessaie un peu plus tard)."""
+        if self._pending_update is None or not self._startup_dialogs_done:
+            return
+        if QApplication.activeModalWidget() is not None:
+            QTimer.singleShot(1000, self._show_pending_update)
+            return
+        target, self._pending_update = self._pending_update, None
+        UpdateDialog(target, self).exec()
 
     def _update_ytdlp(self, silent: bool = False) -> None:
         self._ytdlp_update_silent = silent

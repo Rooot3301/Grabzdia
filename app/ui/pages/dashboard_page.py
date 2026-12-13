@@ -3,11 +3,12 @@ from __future__ import annotations
 import contextlib
 import os
 import random
-from datetime import UTC, datetime, timedelta
+from collections.abc import Callable
+from datetime import UTC, date, datetime, timedelta
 from typing import Any
 
 from PySide6.QtCore import QRectF, QSize, Qt, QUrl, Signal
-from PySide6.QtGui import QAction, QPainter, QPainterPath, QPixmap
+from PySide6.QtGui import QAction, QMouseEvent, QPainter, QPainterPath, QPixmap
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
 from PySide6.QtWidgets import (
     QFrame,
@@ -16,6 +17,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QMenu,
     QPushButton,
+    QScrollArea,
     QSizePolicy,
     QToolButton,
     QVBoxLayout,
@@ -25,8 +27,21 @@ from PySide6.QtWidgets import (
 from app.models.application_settings import ApplicationSettings
 from app.models.download_job import DownloadStatus
 from app.services.history_service import HistoryService
-from app.ui.widgets import MODE_LABELS, STATUS_LABELS, CircleGauge, eyebrow_label, format_timestamp, load_icon
+from app.services.wrapped_service import can_open, compute_wrapped, in_wrapped_period
+from app.ui.widgets import (
+    MODE_LABELS,
+    CircleGauge,
+    ElidedLabel,
+    eyebrow_label,
+    format_timestamp,
+    load_icon,
+    status_label,
+)
 from app.utils.url_host import infer_thumbnail_url, source_label
+
+# Colonne fixe de la pastille d'état dans « Derniers téléchargements » : assez
+# large pour « Déjà téléchargé », le libellé le plus long.
+STATUS_COLUMN_WIDTH = 144
 
 # ---------- Salutation dynamique (dépendance : heure + username) --------------
 
@@ -190,6 +205,15 @@ def _pluralize(count: int, singular: str) -> str:
 
 # ---------- Page --------------------------------------------------------------
 
+class _ClickableFrame(QFrame):
+    clicked = Signal()
+
+    def mouseReleaseEvent(self, event: QMouseEvent) -> None:
+        if event.button() == Qt.MouseButton.LeftButton and self.rect().contains(event.position().toPoint()):
+            self.clicked.emit()
+        super().mouseReleaseEvent(event)
+
+
 class DashboardPage(QWidget):
     """Accueil : salutation, KPI, actions rapides, derniers téléchargements.
 
@@ -207,11 +231,14 @@ class DashboardPage(QWidget):
     delete_entry_requested = Signal(str)
     open_folder_requested = Signal(object)
     copy_url_requested = Signal(str)
+    wrapped_requested = Signal()
 
     def __init__(self, history: HistoryService, settings: ApplicationSettings,
-                 parent: QWidget | None = None) -> None:
+                 parent: QWidget | None = None,
+                 today: Callable[[], date] = date.today) -> None:
         super().__init__(parent)
         self.history = history
+        self._today = today
         self.settings = settings
         # Cache local des miniatures téléchargées pendant la session.
         # Une entrée = un pixmap prêt à peindre, indexé par URL. On ne
@@ -226,6 +253,7 @@ class DashboardPage(QWidget):
         root.setSpacing(20)
 
         root.addWidget(self._build_header())
+        root.addWidget(self._build_wrapped_card())
         root.addLayout(self._build_stats_grid())
         root.addWidget(self._build_recent_card(), 1)
 
@@ -265,6 +293,30 @@ class DashboardPage(QWidget):
         row.addLayout(cta_wrap)
         return header
 
+    # ---- carte Wrapped -------------------------------------------------
+    def _build_wrapped_card(self) -> QWidget:
+        card = _ClickableFrame()
+        card.setObjectName("wrappedHomeCard")
+        card.setCursor(Qt.CursorShape.PointingHandCursor)
+        card.clicked.connect(self.wrapped_requested)
+        row = QHBoxLayout(card)
+        row.setContentsMargins(0, 0, 16, 0)
+        row.setSpacing(14)
+        accent = QFrame()
+        accent.setObjectName("wrappedHomeAccent")
+        accent.setFixedWidth(5)
+        row.addWidget(accent)
+        text = QLabel("Ton année 2026 sur Grabzdia")
+        text.setObjectName("wrappedHomeTitle")
+        row.addWidget(text, 1)
+        arrow = QLabel("Voir mon Wrapped  →")
+        arrow.setObjectName("wrappedHomeAction")
+        row.addWidget(arrow)
+        for child in (accent, text, arrow):
+            child.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.wrapped_card: QWidget = card
+        return card
+
     # ---- stats ---------------------------------------------------------
     def _build_stats_grid(self) -> QGridLayout:
         grid = QGridLayout()
@@ -280,8 +332,11 @@ class DashboardPage(QWidget):
         self._stat_units: dict[str, QLabel] = {}
         for index, (key, label, icon_name, unit) in enumerate(keys):
             card = self._stat_card(label, icon_name)
-            self._stat_values[key] = card.findChild(QLabel, "statValue")
-            self._stat_units[key] = card.findChild(QLabel, "statUnit")
+            value_label = card.findChild(QLabel, "statValue")
+            unit_label = card.findChild(QLabel, "statUnit")
+            assert value_label is not None and unit_label is not None
+            self._stat_values[key] = value_label
+            self._stat_units[key] = unit_label
             self._stat_units[key].setText(unit)
             grid.addWidget(card, 0, index)
         grid.addWidget(self._build_success_card(), 0, 3)
@@ -382,15 +437,28 @@ class DashboardPage(QWidget):
         head.addWidget(see_all)
         layout.addLayout(head)
 
+        # La liste défile quand la fenêtre est basse : sinon Qt comprime tout
+        # l'Accueil (lignes rognées, chiffres des cartes de stats coupés).
         self._recent_container = QWidget()
+        self._recent_container.setObjectName("recentList")
         self._recent_container_layout = QVBoxLayout(self._recent_container)
         self._recent_container_layout.setContentsMargins(0, 0, 0, 0)
         self._recent_container_layout.setSpacing(10)
-        layout.addWidget(self._recent_container)
+        self._recent_container_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
+        self._recent_scroll = QScrollArea()
+        self._recent_scroll.setObjectName("recentScroll")
+        self._recent_scroll.setWidgetResizable(True)
+        self._recent_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self._recent_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self._recent_scroll.setWidget(self._recent_container)
+        self._recent_scroll.viewport().setAutoFillBackground(False)
+        layout.addWidget(self._recent_scroll, 1)
 
         self._recent_empty = QLabel("Aucun téléchargement pour le moment.")
         self._recent_empty.setObjectName("mutedText")
         layout.addWidget(self._recent_empty)
+        # Historique vide : la liste est masquée, ce ressort garde le message
+        # juste sous l'en-tête.
         layout.addStretch()
         return card
 
@@ -415,6 +483,11 @@ class DashboardPage(QWidget):
         self._greeting_subtitle.setText(subtitle)
 
         entries = self.history.load()
+        today = self._today()
+        self.wrapped_card.setVisible(
+            in_wrapped_period(today)
+            and can_open(compute_wrapped(entries, self.settings.history_limit), today)
+        )
         stats = compute_stats(entries)
         for key in ("today", "week", "total"):
             self._stat_values[key].setText(str(stats[key]))
@@ -424,11 +497,12 @@ class DashboardPage(QWidget):
 
         while self._recent_container_layout.count():
             item = self._recent_container_layout.takeAt(0)
-            widget = item.widget()
+            widget = item.widget() if item is not None else None
             if widget is not None:
                 widget.deleteLater()
         recent = entries[:5]
         self._recent_empty.setVisible(not recent)
+        self._recent_scroll.setVisible(bool(recent))
         for entry in recent:
             self._recent_container_layout.addWidget(self._recent_row(entry))
 
@@ -458,14 +532,16 @@ class DashboardPage(QWidget):
         self._start_thumbnail_fetch(thumb, thumbnail)
         layout.addWidget(thumb)
 
+        # Le titre prend la place restante et se termine par « … » : il ne
+        # pousse plus la pastille et la date, qui ont des colonnes fixes et
+        # restent donc alignées d'une ligne à l'autre.
         text_col = QVBoxLayout()
         text_col.setSpacing(2)
-        title = QLabel(str(entry.get("title", "")) or "(sans titre)")
+        title = ElidedLabel(str(entry.get("title", "")) or "(sans titre)")
         title.setObjectName("recentTitle")
-        title.setWordWrap(False)
         title.setTextInteractionFlags(Qt.TextInteractionFlag.NoTextInteraction)
         text_col.addWidget(title)
-        meta = QLabel(self._recent_meta(entry))
+        meta = ElidedLabel(self._recent_meta(entry))
         meta.setObjectName("mutedText")
         text_col.addWidget(meta)
         layout.addLayout(text_col, 1)
@@ -474,10 +550,21 @@ class DashboardPage(QWidget):
         pill = QLabel(status_text)
         pill.setObjectName("statusPill")
         pill.setProperty("state", state)
-        layout.addWidget(pill)
+        pill.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        status_col = QWidget()
+        status_col.setObjectName("plainContainer")  # fond transparent (QSS)
+        status_col.setFixedWidth(STATUS_COLUMN_WIDTH)
+        status_layout = QHBoxLayout(status_col)
+        status_layout.setContentsMargins(0, 0, 0, 0)
+        # Centrée verticalement : sans alignement, le layout étire la pastille
+        # sur toute la hauteur de la ligne.
+        status_layout.addWidget(pill, 0, Qt.AlignmentFlag.AlignCenter)
+        layout.addWidget(status_col)
 
         when = QLabel(format_timestamp(str(entry.get("finished_at", ""))))
-        when.setObjectName("mutedText")
+        when.setObjectName("recentDate")
+        when.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        when.setFixedWidth(when.fontMetrics().horizontalAdvance("00/00/0000 00:00") + 12)
         layout.addWidget(when)
 
         kebab = QToolButton()
@@ -573,7 +660,7 @@ class DashboardPage(QWidget):
             status = DownloadStatus(raw)
         except ValueError:
             return raw or "—", ""
-        return STATUS_LABELS[status], status.value
+        return status_label(status, bool(entry.get("already_archived"))), status.value
 
     def _kebab_menu(self, entry: dict[str, Any], parent: QWidget) -> QMenu:
         menu = QMenu(parent)

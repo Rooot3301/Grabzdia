@@ -42,7 +42,7 @@ QPushButton#navButton:checked {
 
 /* ---------------- Typographie ---------------- */
 QLabel#pageTitle { font-size: 22pt; font-weight: 800; color: #10151F; }
-QLabel#pageSubtitle, QLabel#mutedText { color: #5B6675; }
+QLabel#pageSubtitle, QLabel#mutedText, QLabel#recentDate { color: #5B6675; }
 QLabel#eyebrow { color: #6E5BE0; font-size: 9pt; font-weight: 700; }
 QLabel#sectionTitle { font-size: 12.5pt; font-weight: 700; color: #10151F; }
 QLabel#mediaTitle, QLabel#itemTitle { font-size: 12pt; font-weight: 700; color: #10151F; }
@@ -241,6 +241,7 @@ QRadioButton::indicator:checked { background: #7B61FF; border-color: #7B61FF; }
 
 /* ---------------- Défilement ---------------- */
 QScrollArea { border: 0; background: transparent; }
+QWidget#recentList { background: transparent; }
 QScrollBar:vertical { background: transparent; width: 10px; margin: 2px; }
 QScrollBar::handle:vertical { background: #C2CAD8; min-height: 30px; border-radius: 5px; }
 QScrollBar::handle:vertical:hover { background: #AAB4C6; }
@@ -269,3 +270,20 @@ QStatusBar { background: #ECEFF5; color: #5B6675; border-top: 1px solid #DCE2EC;
 QStatusBar::item { border: 0; }
 QToolTip { background: #FFFFFF; color: #1B2230; border: 1px solid #C6CEDC; border-radius: 6px; padding: 6px 8px; }
 QLabel#thumb { background: #EEF1F7; border: 1px solid #DCE2EC; border-radius: 10px; color: #97A0AF; }
+
+/* Carte Wrapped 2026 (Accueil) */
+QFrame#wrappedHomeCard {
+    background: #FBFCFE;
+    border: 1px solid #D9D3F5;
+    border-radius: 12px;
+    min-height: 46px;
+}
+QFrame#wrappedHomeCard:hover { background: #F4F1FF; border-color: #7C5CFF; }
+QFrame#wrappedHomeAccent {
+    background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #7C5CFF, stop:1 #39C5FF);
+    border: none;
+    border-top-left-radius: 12px;
+    border-bottom-left-radius: 12px;
+}
+QLabel#wrappedHomeTitle { font-size: 11pt; font-weight: 700; color: #10151F; }
+QLabel#wrappedHomeAction { font-size: 9.5pt; font-weight: 600; color: #6A4BE8; }
