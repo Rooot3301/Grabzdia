@@ -43,7 +43,7 @@ def icon_path(name: str) -> Path:
 
 
 def logo_path() -> Path:
-    return assets_dir() / "logo.svg"
+    return assets_dir() / "logo.png"
 
 
 def wrapped_logo_path() -> Path:

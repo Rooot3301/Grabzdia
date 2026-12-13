@@ -3,12 +3,11 @@ from __future__ import annotations
 from datetime import datetime
 
 from PySide6.QtCore import QEvent, QRectF, Qt
-from PySide6.QtGui import QColor, QConicalGradient, QFont, QIcon, QPainter, QPen, QPixmap, QWheelEvent
-from PySide6.QtSvg import QSvgRenderer
+from PySide6.QtGui import QColor, QConicalGradient, QFont, QGuiApplication, QIcon, QPainter, QPen, QPixmap, QWheelEvent
 from PySide6.QtWidgets import QComboBox, QFrame, QLabel, QSizePolicy, QSpinBox, QVBoxLayout, QWidget
 
 from app.models.download_job import DownloadStatus
-from app.utils.paths import icon_path
+from app.utils.paths import icon_path, logo_path
 
 STATUS_LABELS: dict[str, str] = {
     DownloadStatus.QUEUED: "En attente",
@@ -39,15 +38,17 @@ def load_icon(name: str) -> QIcon:
     return QIcon(str(icon_path(name)))
 
 
-def render_svg(path: str, size: int) -> QPixmap:
-    """Rasterize an SVG file to a transparent square pixmap of the given size."""
-    renderer = QSvgRenderer(path)
-    pixmap = QPixmap(size, size)
-    pixmap.fill(Qt.GlobalColor.transparent)
-    painter = QPainter(pixmap)
-    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-    renderer.render(painter)
-    painter.end()
+def render_logo(size: int) -> QPixmap:
+    """Logo Grabzdia (PNG 1024 px) réduit à `size` px logiques, net sur les
+    écrans à mise à l'échelle (rendu à la densité de l'écran principal)."""
+    screen = QGuiApplication.primaryScreen()
+    ratio = screen.devicePixelRatio() if screen is not None else 1.0
+    source = QPixmap(str(logo_path()))
+    if source.isNull():
+        return QPixmap()
+    side = max(1, round(size * ratio))
+    pixmap = source.scaled(side, side, Qt.AspectRatioMode.KeepAspectRatio, Qt.TransformationMode.SmoothTransformation)
+    pixmap.setDevicePixelRatio(ratio)
     return pixmap
 
 

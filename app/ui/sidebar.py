@@ -10,8 +10,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from app.ui.widgets import load_icon, render_svg
-from app.utils.paths import logo_path
+from app.ui.widgets import load_icon, render_logo
 from app.version import __version__
 
 
@@ -32,7 +31,7 @@ class Sidebar(QWidget):
         brand_row = QHBoxLayout()
         brand_row.setSpacing(10)
         mark = QLabel()
-        mark.setPixmap(render_svg(str(logo_path()), 30))
+        mark.setPixmap(render_logo(30))
         mark.setFixedSize(30, 30)
         brand_text = QWidget()
         brand_text_layout = QVBoxLayout(brand_text)

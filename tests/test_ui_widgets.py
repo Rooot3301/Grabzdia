@@ -68,3 +68,28 @@ def test_focus_policy_is_strong(qtbot):
     qtbot.addWidget(spin)
     assert combo.focusPolicy() == Qt.FocusPolicy.StrongFocus
     assert spin.focusPolicy() == Qt.FocusPolicy.StrongFocus
+
+
+def test_logo_is_the_png_and_renders_at_requested_size(qtbot):
+    from app.ui.widgets import render_logo
+    from app.utils.paths import logo_path
+
+    assert logo_path().name == "logo.png"
+    assert logo_path().exists()
+    pixmap = render_logo(30)
+    assert not pixmap.isNull()
+    ratio = pixmap.devicePixelRatio()
+    assert round(pixmap.width() / ratio) == 30
+    assert round(pixmap.height() / ratio) == 30
+
+
+def test_app_icon_contains_small_and_large_sizes():
+    import struct
+
+    from app.utils.paths import app_icon_path
+
+    data = app_icon_path().read_bytes()
+    _reserved, kind, count = struct.unpack("<HHH", data[:6])
+    sizes = {data[6 + 16 * i] or 256 for i in range(count)}
+    assert kind == 1
+    assert {16, 32, 48, 256} <= sizes

@@ -13,8 +13,7 @@ from PySide6.QtWidgets import (
 )
 
 from app.constants import GITHUB_REPO
-from app.ui.widgets import eyebrow_label, render_svg
-from app.utils.paths import logo_path
+from app.ui.widgets import eyebrow_label, render_logo
 from app.version import __version__
 
 _THIRD_PARTY = """
@@ -48,7 +47,7 @@ class AboutDialog(QDialog):
         header = QHBoxLayout()
         header.setSpacing(14)
         mark = QLabel()
-        mark.setPixmap(render_svg(str(logo_path()), 48))
+        mark.setPixmap(render_logo(48))
         mark.setFixedSize(48, 48)
         header.addWidget(mark)
         heading = QVBoxLayout()
