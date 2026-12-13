@@ -40,7 +40,7 @@ from app.ui.widgets import (
 from app.utils.url_host import infer_thumbnail_url, source_label
 
 # Colonne fixe de la pastille d'état dans « Derniers téléchargements » : assez
-# large pour « Déjà téléchargée », le libellé le plus long.
+# large pour « Déjà téléchargé », le libellé le plus long.
 STATUS_COLUMN_WIDTH = 144
 
 # ---------- Salutation dynamique (dépendance : heure + username) --------------

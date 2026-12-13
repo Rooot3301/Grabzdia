@@ -19,8 +19,11 @@ STATUS_LABELS: dict[str, str] = {
 }
 
 # Tâche terminée sans fichier : yt-dlp a sauté un média déjà dans l'archive.
-ARCHIVED_LABEL = "Déjà téléchargée"
-ARCHIVED_DETAILS = "Déjà dans l’archive anti-doublons : rien n’a été retéléchargé."
+ARCHIVED_LABEL = "Déjà téléchargé"
+ARCHIVED_DETAILS = (
+    "Déjà dans l’archive anti-doublons : rien n’a été retéléchargé. "
+    "Pour le retélécharger, décochez « Éviter de télécharger deux fois le même média » dans Paramètres."
+)
 
 MODE_LABELS = {"video": "Vidéo", "audio": "Audio"}
 

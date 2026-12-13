@@ -224,8 +224,8 @@ def test_queue_item_shows_archived_without_file_actions(qtbot):
     item = DownloadItemWidget(job)
     qtbot.addWidget(item)
 
-    assert item.status.text() == "Déjà téléchargée"
-    assert "Déjà dans l’archive anti-doublons : rien n’a été retéléchargé." in item.details.text()
+    assert item.status.text() == "Déjà téléchargé"
+    assert "Déjà dans l’archive anti-doublons : rien n’a été retéléchargé. Pour le retélécharger, décochez « Éviter de télécharger deux fois le même média » dans Paramètres." in item.details.text()
     assert item.open.isHidden() and item.play.isHidden()
 
 
@@ -234,8 +234,8 @@ def test_history_and_dashboard_label_archived_entries():
     from app.ui.pages.history_page import HistoryPage
 
     entry = _job(status=DownloadStatus.COMPLETED, already_archived=True).to_dict()
-    assert HistoryPage._status_text(entry) == "Déjà téléchargée"
-    assert DashboardPage._status_pill(entry) == ("Déjà téléchargée", "completed")
+    assert HistoryPage._status_text(entry) == "Déjà téléchargé"
+    assert DashboardPage._status_pill(entry) == ("Déjà téléchargé", "completed")
     legacy = _job(status=DownloadStatus.COMPLETED).to_dict()
     del legacy["already_archived"]
     assert HistoryPage._status_text(legacy) == "Terminé"
@@ -248,8 +248,8 @@ def test_main_window_announces_an_archived_job(window, monkeypatch):
 
     window._job_finished(job)
 
-    assert window.statusBar().currentMessage() == "Ma vidéo : Déjà téléchargée"
-    assert notes == [("Déjà téléchargée", "Ma vidéo\nDéjà dans l’archive anti-doublons : rien n’a été retéléchargé.", True)]
+    assert window.statusBar().currentMessage() == "Ma vidéo : Déjà téléchargé"
+    assert notes == [("Déjà téléchargé", "Ma vidéo\nDéjà dans l’archive anti-doublons : rien n’a été retéléchargé. Pour le retélécharger, décochez « Éviter de télécharger deux fois le même média » dans Paramètres.", True)]
 
 
 # ---- Bug 5 : annuler une tâche encore en attente -----------------------------

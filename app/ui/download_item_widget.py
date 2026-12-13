@@ -27,6 +27,9 @@ class DownloadItemWidget(QFrame):
         self.status.setObjectName("statusPill")
         self.details = QLabel()
         self.details.setObjectName("mutedText")
+        # Le message d'archive est long : retour à la ligne plutôt qu'une carte
+        # qui imposerait sa largeur à la fenêtre.
+        self.details.setWordWrap(True)
         self.bar = QProgressBar()
         self.bar.setTextVisible(False)
         self.cancel = QPushButton("Annuler")
