@@ -35,6 +35,7 @@ from app.services.settings_service import SettingsService
 from app.services.taskbar_service import TaskbarProgress, average_progress
 from app.services.update_service import UpdateCheckWorker, choose_update
 from app.services.wrapped_service import compute_wrapped, mark_seen, should_auto_show
+from app.services.year_stats_service import YearStatsService
 from app.ui.error_dialog import ErrorDialog
 from app.ui.pages import DashboardPage, DownloadPage, HistoryPage, SettingsPage
 from app.ui.sidebar import Sidebar
@@ -78,6 +79,7 @@ class MainWindow(QMainWindow):
         self.settings_service = SettingsService()
         self.settings = self.settings_service.load()
         self.history_service = HistoryService()
+        self.year_stats_service = YearStatsService()
         self.queue_service = QueueService()
         self.binaries = BinaryService()
         self.metadata = MetadataService(self.binaries, self)
@@ -342,7 +344,14 @@ class MainWindow(QMainWindow):
         self._update_stats()
 
     def _job_finished(self, job: DownloadJob) -> None:
-        self.history_service.add(job.to_dict(), self.settings.history_limit)
+        entry = job.to_dict()
+        self.history_service.add(entry, self.settings.history_limit)
+        # Compteurs annuels jamais tronqués (futur Wrapped 2027). Capture
+        # invisible : une panne ici ne doit jamais gêner la fin de tâche.
+        try:
+            self.year_stats_service.record(entry)
+        except Exception:
+            logging.getLogger(__name__).exception("Statistiques annuelles : enregistrement ignoré")
         self.history_page.refresh()
         # KPI (aujourd'hui, taux de succès, dernières entrées) reflètent
         # l'historique — sans ce refresh ils resteraient figés jusqu'à la
