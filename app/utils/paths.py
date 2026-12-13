@@ -46,6 +46,10 @@ def logo_path() -> Path:
     return assets_dir() / "logo.svg"
 
 
+def wrapped_logo_path() -> Path:
+    return assets_dir() / "wrapped" / "logo.png"
+
+
 def stylesheet_path() -> Path:
     return assets_dir() / "styles" / "dark.qss"
 
