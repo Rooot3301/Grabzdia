@@ -58,7 +58,7 @@ def test_only_completed_entries_of_the_year_count() -> None:
 
 
 def test_archive_skips_are_not_counted() -> None:
-    """« Déjà téléchargée » (archive anti-doublons) : rien n'a été téléchargé."""
+    """« Déjà téléchargé » (archive anti-doublons) : rien n'a été téléchargé."""
     entries = [_at(3, 1), _at(3, 2, already_archived=True)]
     stats = compute_wrapped(entries, 500)
     assert stats.total == 1
