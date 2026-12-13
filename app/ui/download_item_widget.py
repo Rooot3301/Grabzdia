@@ -77,7 +77,7 @@ class DownloadItemWidget(QFrame):
                 details += f" · {ENCODER_LABELS[job.encoder]}"
         note = job.error or (ARCHIVED_DETAILS if job.already_archived else "")
         self.details.setText(details + (f"   {transfer}" if transfer else "") + (f" — {note}" if note else ""))
-        self.cancel.setVisible(job.status == DownloadStatus.RUNNING)
+        self.cancel.setVisible(job.status in {DownloadStatus.RUNNING, DownloadStatus.QUEUED, DownloadStatus.PAUSED})
         self.retry.setVisible(job.status in {DownloadStatus.FAILED, DownloadStatus.CANCELLED})
         self.open.setVisible(job.status == DownloadStatus.COMPLETED and not job.already_archived)
         self.details_button.setVisible(job.status == DownloadStatus.FAILED and bool(job.error))

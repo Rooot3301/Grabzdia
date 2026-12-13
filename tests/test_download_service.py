@@ -250,3 +250,50 @@ def test_main_window_announces_an_archived_job(window, monkeypatch):
 
     assert window.statusBar().currentMessage() == "Ma vidéo : Déjà téléchargée"
     assert notes == [("Déjà téléchargée", "Ma vidéo\nDéjà dans l’archive anti-doublons : rien n’a été retéléchargé.", True)]
+
+
+# ---- Bug 5 : annuler une tâche encore en attente -----------------------------
+
+def test_queue_item_offers_cancel_while_waiting(qtbot):
+    from app.ui.download_item_widget import DownloadItemWidget
+
+    item = DownloadItemWidget(_job())
+    qtbot.addWidget(item)
+    assert not item.cancel.isHidden()
+
+
+def test_cancelled_queued_job_never_starts(manager):
+    instance, finished = manager
+    running, _process = _running(instance)
+    waiting = _job()
+    instance.enqueue(waiting)
+
+    instance.cancel(waiting.id)
+
+    assert waiting.status == DownloadStatus.CANCELLED
+    assert waiting.error == "Téléchargement annulé."
+    assert waiting.finished_at
+    assert finished == [waiting]
+    # La place se libère : la tâche annulée ne doit pas être prise.
+    instance.runners[running.id].finished.emit(running.id)
+    assert instance.runners == {}
+    assert waiting.status == DownloadStatus.CANCELLED
+
+
+def test_cancel_ignores_a_finished_job(manager):
+    instance, finished = manager
+    done = _job(status=DownloadStatus.COMPLETED)
+    instance.jobs.append(done)
+    instance.cancel(done.id)
+    assert done.status == DownloadStatus.COMPLETED and finished == []
+
+
+def test_cancelled_queued_job_is_dropped_from_the_saved_queue(window):
+    job = _job()
+    window._on_job_ready(job, False)
+    assert [entry["id"] for entry in window.queue_service.load()] == [job.id]
+
+    window.download_page.items[job.id].cancel.click()
+
+    assert job.status == DownloadStatus.CANCELLED
+    assert window.queue_service.load() == []

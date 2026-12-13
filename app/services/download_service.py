@@ -377,10 +377,18 @@ class DownloadManager(QObject):
         runner = self.runners.get(job_id)
         if runner:
             runner.cancel()
-        else:
-            job = self.find(job_id)
-            job.status = DownloadStatus.CANCELLED
-            self.job_updated.emit(job)
+            return
+        job = self.find(job_id)
+        if job.status not in {DownloadStatus.QUEUED, DownloadStatus.PAUSED}:
+            return
+        # Tâche pas encore lancée : on la sort de la file comme une annulation
+        # normale (job_finished → historique et file sauvegardée sans elle,
+        # sinon elle reprendrait au prochain lancement).
+        job.status = DownloadStatus.CANCELLED
+        job.finished_at = datetime.now(UTC).isoformat()
+        job.error = "Téléchargement annulé."
+        self.job_updated.emit(job)
+        self.job_finished.emit(job)
 
     def retry(self, job_id: str) -> None:
         job = self.find(job_id)
