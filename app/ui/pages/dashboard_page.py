@@ -26,7 +26,7 @@ from PySide6.QtWidgets import (
 from app.models.application_settings import ApplicationSettings
 from app.models.download_job import DownloadStatus
 from app.services.history_service import HistoryService
-from app.services.wrapped_service import can_open, compute_wrapped
+from app.services.wrapped_service import can_open, compute_wrapped, in_wrapped_period
 from app.ui.widgets import (
     MODE_LABELS,
     STATUS_LABELS,
@@ -295,21 +295,21 @@ class DashboardPage(QWidget):
     # ---- carte Wrapped -------------------------------------------------
     def _build_wrapped_card(self) -> QWidget:
         card = _ClickableFrame()
-        card.setObjectName("wrappedCard")
+        card.setObjectName("wrappedHomeCard")
         card.setCursor(Qt.CursorShape.PointingHandCursor)
         card.clicked.connect(self.wrapped_requested)
         row = QHBoxLayout(card)
         row.setContentsMargins(0, 0, 16, 0)
         row.setSpacing(14)
         accent = QFrame()
-        accent.setObjectName("wrappedAccent")
+        accent.setObjectName("wrappedHomeAccent")
         accent.setFixedWidth(5)
         row.addWidget(accent)
         text = QLabel("Ton année 2026 sur Grabzdia")
-        text.setObjectName("wrappedTitle")
+        text.setObjectName("wrappedHomeTitle")
         row.addWidget(text, 1)
         arrow = QLabel("Voir mon Wrapped  →")
-        arrow.setObjectName("wrappedAction")
+        arrow.setObjectName("wrappedHomeAction")
         row.addWidget(arrow)
         for child in (accent, text, arrow):
             child.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
@@ -469,8 +469,10 @@ class DashboardPage(QWidget):
         self._greeting_subtitle.setText(subtitle)
 
         entries = self.history.load()
+        today = self._today()
         self.wrapped_card.setVisible(
-            can_open(compute_wrapped(entries, self.settings.history_limit), self._today())
+            in_wrapped_period(today)
+            and can_open(compute_wrapped(entries, self.settings.history_limit), today)
         )
         stats = compute_stats(entries)
         for key in ("today", "week", "total"):

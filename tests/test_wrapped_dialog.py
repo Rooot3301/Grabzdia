@@ -150,3 +150,31 @@ def test_missing_logo_shows_nothing(qtbot, monkeypatch, tmp_path) -> None:
         assert not any(
             label.pixmap() is not None and not label.pixmap().isNull() for label in labels
         ), key
+
+
+def test_platform_percentages_honest(qtbot) -> None:
+    stats = _stats(
+        total=400,
+        platforms=(
+            PlatformShare(name="YouTube", count=399, percent=99),
+            PlatformShare(name="Vimeo", count=1, percent=1),
+        ),
+    )
+    texts = _texts(_dialog(qtbot, stats))
+    assert "100 %" not in texts
+    assert "99 %" in texts
+    assert "1 %" in texts
+
+
+def test_mode_legend_honest_with_one_audio(qtbot) -> None:
+    texts = _texts(_dialog(qtbot, _stats(video_count=399, audio_count=1)))
+    assert "Vidéo 99 %" in texts
+    assert "Audio 1 %" in texts
+
+
+def test_mode_legend_video_only(qtbot) -> None:
+    dialog = _dialog(qtbot, _stats(video_count=10, audio_count=0))
+    assert "mode" in dialog.screen_keys()
+    texts = _texts(dialog)
+    assert "Vidéo 100 %" in texts
+    assert "Audio 0 %" in texts

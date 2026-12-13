@@ -49,7 +49,13 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from app.services.wrapped_service import MAX_THUMBNAILS, WrappedStats, format_day, month_name
+from app.services.wrapped_service import (
+    MAX_THUMBNAILS,
+    WrappedStats,
+    format_day,
+    month_name,
+    share_percent,
+)
 from app.utils.paths import wrapped_logo_path
 
 VIOLET = "#7C5CFF"
@@ -276,6 +282,9 @@ class _Bar(_Animated):
         x = rect.left()
         for fraction, color in self.segments:
             width = rect.width() * fraction * self.progress
+            if fraction > 0:
+                # Une petite part reste visible (au moins 4 px une fois déroulée).
+                width = max(width, 4 * self.progress)
             painter.fillRect(QRectF(x, rect.top(), width, rect.height()), QColor(color))
             x += width
 
@@ -573,7 +582,7 @@ class WrappedDialog(QDialog):
     def _build_mode(self, screen: _Screen) -> None:
         s = self._stats
         both = s.video_count + s.audio_count
-        video_pct = round(100 * s.video_count / both) if both else 0
+        video_pct = share_percent(s.video_count, both)
         audio_pct = 100 - video_pct if both else 0
         screen.add(_label("Ton style", "wrappedEyebrow"))
         screen.add(_label(mode_phrase(s.video_count, s.audio_count), "wrappedDisplay"))

@@ -275,18 +275,18 @@ QToolTip { background: #202A38; color: #EDF1F7; border: 1px solid #3A4960; borde
 QLabel#thumb { background: #0D131C; border: 1px solid #29323F; border-radius: 10px; color: #566072; }
 
 /* Carte Wrapped 2026 (Accueil) */
-QFrame#wrappedCard {
+QFrame#wrappedHomeCard {
     background: #141B24;
     border: 1px solid #2F2A55;
     border-radius: 12px;
     min-height: 46px;
 }
-QFrame#wrappedCard:hover { background: #181F2C; border-color: #7C5CFF; }
-QFrame#wrappedAccent {
+QFrame#wrappedHomeCard:hover { background: #181F2C; border-color: #7C5CFF; }
+QFrame#wrappedHomeAccent {
     background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #7C5CFF, stop:1 #39C5FF);
     border: none;
     border-top-left-radius: 12px;
     border-bottom-left-radius: 12px;
 }
-QLabel#wrappedTitle { font-size: 11pt; font-weight: 700; color: #FFFFFF; }
-QLabel#wrappedAction { font-size: 9.5pt; font-weight: 600; color: #B9A9FF; }
+QLabel#wrappedHomeTitle { font-size: 11pt; font-weight: 700; color: #FFFFFF; }
+QLabel#wrappedHomeAction { font-size: 9.5pt; font-weight: 600; color: #B9A9FF; }

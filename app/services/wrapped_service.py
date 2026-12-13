@@ -83,6 +83,15 @@ def _positive_int(value: Any) -> int:
         return 0
 
 
+def share_percent(count: int, total: int) -> int:
+    """Part en %, honnête : jamais 0 % pour un vrai compte, 100 % seulement si c'est tout."""
+    if count <= 0 or total <= 0:
+        return 0
+    if count >= total:
+        return 100
+    return max(1, min(99, round(100 * count / total)))
+
+
 def compute_wrapped(
     entries: list[dict[str, Any]], history_limit: int, year: int = WRAPPED_YEAR
 ) -> WrappedStats:
@@ -137,7 +146,7 @@ def compute_wrapped(
 
     ranked = sorted(platform_counts.items(), key=lambda item: (-item[1], item[0]))[:3]
     platforms = tuple(
-        PlatformShare(name=name, count=count, percent=round(100 * count / total))
+        PlatformShare(name=name, count=count, percent=share_percent(count, total))
         for name, count in ranked
     )
 

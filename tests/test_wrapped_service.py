@@ -17,6 +17,7 @@ from app.services.wrapped_service import (
     is_evo_version,
     mark_seen,
     month_name,
+    share_percent,
     should_auto_show,
 )
 from app.utils.url_host import infer_thumbnail_url, source_label
@@ -200,3 +201,18 @@ def test_settings_roundtrip_keeps_wrapped_flags() -> None:
     empty = ApplicationSettings.from_dict({})
     assert empty.wrapped_2026_seen is False
     assert empty.wrapped_2026_seen_evo is False
+
+
+def test_share_percent_is_honest() -> None:
+    assert share_percent(0, 400) == 0
+    assert share_percent(1, 400) == 1
+    assert share_percent(399, 400) == 99
+    assert share_percent(400, 400) == 100
+    assert share_percent(5, 10) == 50
+    assert share_percent(0, 0) == 0
+
+
+def test_platform_percent_never_rounds_to_extremes() -> None:
+    entries = [_at(3, 1) for _ in range(399)] + [_at(3, 2, url="https://vimeo.com/1")]
+    stats = compute_wrapped(entries, 500)
+    assert [(p.name, p.percent) for p in stats.platforms] == [("YouTube", 99), ("Vimeo", 1)]

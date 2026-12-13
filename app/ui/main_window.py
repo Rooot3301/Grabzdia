@@ -522,9 +522,12 @@ class MainWindow(QMainWindow):
 
     def _maybe_show_wrapped(self) -> None:
         """Ouvre le Wrapped 2026 tout seul, une fois par type de build."""
-        stats = compute_wrapped(self.history_service.load(), self.settings.history_limit)
-        if should_auto_show(stats, self.settings, self._today(), __version__):
-            self.open_wrapped()
+        try:
+            stats = compute_wrapped(self.history_service.load(), self.settings.history_limit)
+            if should_auto_show(stats, self.settings, self._today(), __version__):
+                self.open_wrapped()
+        except Exception:  # un Wrapped en échec ne doit jamais bloquer le démarrage
+            logging.getLogger(__name__).exception("Wrapped 2026 : affichage automatique échoué")
 
     def open_wrapped(self) -> None:
         """Ouvre le Wrapped ; « déjà vu » est enregistré quelle que soit la fermeture."""
@@ -533,6 +536,7 @@ class MainWindow(QMainWindow):
         stats = compute_wrapped(self.history_service.load(), self.settings.history_limit)
         dialog = WrappedDialog(stats, self.settings.display_name, self)
         dialog.exec()
+        dialog.deleteLater()
         mark_seen(self.settings, __version__)
         self.settings_service.save(self.settings)
 
