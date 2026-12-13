@@ -93,7 +93,7 @@ Raccourcis : `Entrée` analyse l'URL, `Ctrl+O` choisit un dossier,
 `Ctrl+Entrée` télécharge, `Ctrl+,` ouvre les paramètres, `Ctrl+L` affiche les
 logs.
 
-L'icône de l'application se régénère depuis `assets/logo.svg` :
+L'icône de l'application se régénère depuis `assets/logo.png` :
 
 ```powershell
 python assets\make_icon.py

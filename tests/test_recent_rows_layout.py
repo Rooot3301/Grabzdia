@@ -86,7 +86,28 @@ def test_recent_list_scrolls_instead_of_squashing(qtbot, monkeypatch):
     page = DashboardPage(HistoryService(), ApplicationSettings(), today=lambda: date(2026, 12, 20))
     qtbot.addWidget(page)
 
-    scroll = page._recent_container.parentWidget().parentWidget()
-    assert isinstance(scroll, QScrollArea)
+    scroll = page.findChild(QScrollArea, "recentScroll")
+    assert scroll is not None
     assert scroll.widgetResizable()
     assert scroll.horizontalScrollBarPolicy() == Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+
+
+def test_empty_history_shows_message_right_under_header(qtbot, monkeypatch):
+    """Historique vide : pas de zone de liste vide qui repousse le message
+    « Aucun téléchargement » tout en bas de la carte."""
+    from PySide6.QtWidgets import QScrollArea
+
+    from app.ui.pages.dashboard_page import DashboardPage
+
+    monkeypatch.setattr(HistoryService, "load", lambda self: [])
+    page = DashboardPage(HistoryService(), ApplicationSettings())
+    qtbot.addWidget(page)
+    page.resize(1180, 760)
+    page.show()
+    qtbot.waitExposed(page)
+
+    scroll = page.findChild(QScrollArea, "recentScroll")
+    assert scroll is not None and not scroll.isVisible()
+    assert page._recent_empty.isVisible()
+    card = page._recent_empty.parentWidget()
+    assert page._recent_empty.geometry().bottom() < card.height() / 2

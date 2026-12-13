@@ -445,18 +445,21 @@ class DashboardPage(QWidget):
         self._recent_container_layout.setContentsMargins(0, 0, 0, 0)
         self._recent_container_layout.setSpacing(10)
         self._recent_container_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
-        scroll = QScrollArea()
-        scroll.setObjectName("recentScroll")
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QFrame.Shape.NoFrame)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        scroll.setWidget(self._recent_container)
-        scroll.viewport().setAutoFillBackground(False)
-        layout.addWidget(scroll, 1)
+        self._recent_scroll = QScrollArea()
+        self._recent_scroll.setObjectName("recentScroll")
+        self._recent_scroll.setWidgetResizable(True)
+        self._recent_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self._recent_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self._recent_scroll.setWidget(self._recent_container)
+        self._recent_scroll.viewport().setAutoFillBackground(False)
+        layout.addWidget(self._recent_scroll, 1)
 
         self._recent_empty = QLabel("Aucun téléchargement pour le moment.")
         self._recent_empty.setObjectName("mutedText")
         layout.addWidget(self._recent_empty)
+        # Historique vide : la liste est masquée, ce ressort garde le message
+        # juste sous l'en-tête.
+        layout.addStretch()
         return card
 
     # ---- refresh -------------------------------------------------------
@@ -499,6 +502,7 @@ class DashboardPage(QWidget):
                 widget.deleteLater()
         recent = entries[:5]
         self._recent_empty.setVisible(not recent)
+        self._recent_scroll.setVisible(bool(recent))
         for entry in recent:
             self._recent_container_layout.addWidget(self._recent_row(entry))
 
