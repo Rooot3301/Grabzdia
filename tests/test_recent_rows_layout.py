@@ -68,3 +68,25 @@ def test_status_pill_is_compact_not_full_row_height(dashboard, qtbot):
     pill = _child(row, "statusPill")
     assert pill.height() <= pill.sizeHint().height() + 2
     assert pill.height() < row.height() / 2
+
+
+def test_recent_list_scrolls_instead_of_squashing(qtbot, monkeypatch):
+    """Fenêtre basse + carte Wrapped visible : la liste « Derniers
+    téléchargements » est dans une zone qui défile, pour que Qt ne comprime
+    ni ses lignes ni les chiffres des cartes de stats (constaté en vrai à
+    1180×760 ; les polices offscreen sont trop petites pour le reproduire)."""
+    from datetime import date
+
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QScrollArea
+
+    from app.ui.pages.dashboard_page import DashboardPage
+
+    monkeypatch.setattr(HistoryService, "load", lambda self: [])
+    page = DashboardPage(HistoryService(), ApplicationSettings(), today=lambda: date(2026, 12, 20))
+    qtbot.addWidget(page)
+
+    scroll = page._recent_container.parentWidget().parentWidget()
+    assert isinstance(scroll, QScrollArea)
+    assert scroll.widgetResizable()
+    assert scroll.horizontalScrollBarPolicy() == Qt.ScrollBarPolicy.ScrollBarAlwaysOff

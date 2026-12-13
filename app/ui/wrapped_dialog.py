@@ -529,7 +529,8 @@ class WrappedDialog(QDialog):
         screen.add(counter)
         word = "téléchargement" if s.total == 1 else "téléchargements"
         screen.add(_label(word, "wrappedTitle"))
-        if s.record_day is not None:
+        # Un « record » d'un seul téléchargement sonne faux : affiché à partir de 2.
+        if s.record_day is not None and s.record_day_count >= 2:
             record = f"Ton record : {s.record_day_count} le {format_day(s.record_day)}"
             screen.add(_label(record, "wrappedSubtitle"), 18)
         if s.truncated:

@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QMenu,
     QPushButton,
+    QScrollArea,
     QSizePolicy,
     QToolButton,
     QVBoxLayout,
@@ -436,16 +437,26 @@ class DashboardPage(QWidget):
         head.addWidget(see_all)
         layout.addLayout(head)
 
+        # La liste défile quand la fenêtre est basse : sinon Qt comprime tout
+        # l'Accueil (lignes rognées, chiffres des cartes de stats coupés).
         self._recent_container = QWidget()
+        self._recent_container.setObjectName("recentList")
         self._recent_container_layout = QVBoxLayout(self._recent_container)
         self._recent_container_layout.setContentsMargins(0, 0, 0, 0)
         self._recent_container_layout.setSpacing(10)
-        layout.addWidget(self._recent_container)
+        self._recent_container_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
+        scroll = QScrollArea()
+        scroll.setObjectName("recentScroll")
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll.setWidget(self._recent_container)
+        scroll.viewport().setAutoFillBackground(False)
+        layout.addWidget(scroll, 1)
 
         self._recent_empty = QLabel("Aucun téléchargement pour le moment.")
         self._recent_empty.setObjectName("mutedText")
         layout.addWidget(self._recent_empty)
-        layout.addStretch()
         return card
 
     # ---- refresh -------------------------------------------------------

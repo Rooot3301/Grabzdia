@@ -100,6 +100,13 @@ def test_truncated_mention(qtbot) -> None:
     assert any("Sur tes 500 derniers téléchargements" in t for t in _texts(dialog))
 
 
+def test_record_of_one_is_not_shown(qtbot) -> None:
+    dialog = _dialog(qtbot, _stats(record_day_count=1))
+    assert not any("Ton record" in t for t in _texts(dialog.screen_widget("total")))
+    dialog = _dialog(qtbot, _stats(record_day_count=2))
+    assert any("Ton record : 2 le 14 novembre" in t for t in _texts(dialog.screen_widget("total")))
+
+
 def test_new_screen_mentions_own_usage(qtbot) -> None:
     dialog = _dialog(qtbot, _stats(section_count=3, conversion_count=0))
     usage = [t for t in _texts(dialog.screen_widget("new")) if "Tu as déjà fait" in t]
