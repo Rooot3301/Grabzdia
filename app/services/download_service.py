@@ -140,7 +140,11 @@ class DownloadRunner(QObject):
             program = str(self.binaries.locate("yt-dlp"))
             arguments = self.arguments()
         except Exception as error:
-            self.failed.emit(self.job.id, str(error))
+            # La tâche doit quitter QUEUED avant le signal : sinon le manager
+            # la reprend aussitôt dans start_available et reboucle sans fin.
+            self.job.status = DownloadStatus.FAILED
+            self.job.finished_at = datetime.now(UTC).isoformat()
+            self.failed.emit(self.job.id, str(error) or "Impossible de lancer le téléchargement.")
             return
         self.job.status = DownloadStatus.RUNNING
         self.process = QProcess(self)
