@@ -34,6 +34,8 @@ class ApplicationSettings:
     last_embed_metadata: bool = True
     last_embed_thumbnail: bool = True
     last_conversion: str = ""
+    wrapped_2026_seen: bool = False
+    wrapped_2026_seen_evo: bool = False
 
     def __post_init__(self) -> None:
         default = str(default_download_dir())

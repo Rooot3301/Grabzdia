@@ -11,11 +11,14 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any
 
+from app.models.application_settings import ApplicationSettings
 from app.models.download_job import DownloadStatus
 from app.utils.url_host import infer_thumbnail_url, source_label
 
 WRAPPED_YEAR = 2026
 MAX_THUMBNAILS = 24
+PERIOD_START = date(2026, 12, 1)
+PERIOD_END = date(2027, 1, 31)
 
 _MONTHS = (
     "janvier", "février", "mars", "avril", "mai", "juin",
@@ -153,3 +156,35 @@ def compute_wrapped(
         thumbnails=tuple(thumbnails),
         truncated=len(entries) >= history_limit,
     )
+
+
+def in_wrapped_period(today: date) -> bool:
+    return PERIOD_START <= today <= PERIOD_END
+
+
+def is_evo_version(version: str) -> bool:
+    return "-evo" in version
+
+
+def already_seen(settings: ApplicationSettings, version: str) -> bool:
+    if is_evo_version(version):
+        return settings.wrapped_2026_seen_evo
+    return settings.wrapped_2026_seen
+
+
+def mark_seen(settings: ApplicationSettings, version: str) -> None:
+    """Note le Wrapped comme vu pour ce canal. Ne sauvegarde pas."""
+    if is_evo_version(version):
+        settings.wrapped_2026_seen_evo = True
+    else:
+        settings.wrapped_2026_seen = True
+
+
+def should_auto_show(
+    stats: WrappedStats, settings: ApplicationSettings, today: date, version: str
+) -> bool:
+    return can_open(stats, today) and not already_seen(settings, version)
+
+
+def can_open(stats: WrappedStats, today: date) -> bool:
+    return in_wrapped_period(today) and stats.total >= 1

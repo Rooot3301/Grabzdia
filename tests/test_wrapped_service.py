@@ -3,11 +3,21 @@ from __future__ import annotations
 from datetime import date
 from typing import Any
 
+from app.models.application_settings import ApplicationSettings
 from app.services.wrapped_service import (
     MAX_THUMBNAILS,
+    PERIOD_END,
+    PERIOD_START,
+    WrappedStats,
+    already_seen,
+    can_open,
     compute_wrapped,
     format_day,
+    in_wrapped_period,
+    is_evo_version,
+    mark_seen,
     month_name,
+    should_auto_show,
 )
 from app.utils.url_host import infer_thumbnail_url, source_label
 
@@ -134,3 +144,59 @@ def test_month_name_and_format_day() -> None:
     assert month_name(12) == "décembre"
     assert format_day(date(2026, 7, 20)) == "20 juillet"
     assert format_day(date(2026, 12, 1)) == "1er décembre"
+
+
+def _stats(total: int) -> WrappedStats:
+    return compute_wrapped([_at(3, 1) for _ in range(total)], 500)
+
+
+def test_period_bounds() -> None:
+    assert (PERIOD_START.year, PERIOD_START.month, PERIOD_START.day) == (2026, 12, 1)
+    assert (PERIOD_END.year, PERIOD_END.month, PERIOD_END.day) == (2027, 1, 31)
+    assert in_wrapped_period(date(2026, 11, 30)) is False
+    assert in_wrapped_period(date(2026, 12, 1)) is True
+    assert in_wrapped_period(date(2027, 1, 31)) is True
+    assert in_wrapped_period(date(2027, 2, 1)) is False
+
+
+def test_is_evo_version() -> None:
+    assert is_evo_version("1.3.0-evo.4") is True
+    assert is_evo_version("1.3.0") is False
+
+
+def test_evo_and_stable_flags_are_separate() -> None:
+    s = ApplicationSettings()
+    mark_seen(s, "1.3.0-evo.4")
+    assert s.wrapped_2026_seen_evo is True
+    assert s.wrapped_2026_seen is False
+    assert already_seen(s, "1.3.0") is False
+    assert already_seen(s, "1.3.0-evo.5") is True
+    mark_seen(s, "1.3.0")
+    assert s.wrapped_2026_seen is True
+
+
+def test_should_auto_show() -> None:
+    day = date(2026, 12, 13)
+    version = "1.3.0"
+    fresh = ApplicationSettings()
+    assert should_auto_show(_stats(3), fresh, day, version) is True
+    assert should_auto_show(_stats(3), fresh, date(2027, 2, 1), version) is False
+    assert should_auto_show(_stats(3), fresh, date(2026, 11, 30), version) is False
+    assert should_auto_show(_stats(0), fresh, day, version) is False
+    seen = ApplicationSettings(wrapped_2026_seen=True)
+    assert should_auto_show(_stats(3), seen, day, version) is False
+    assert should_auto_show(_stats(3), seen, day, "1.3.0-evo.1") is True
+
+
+def test_can_open() -> None:
+    assert can_open(_stats(2), date(2026, 12, 13)) is True
+    assert can_open(_stats(2), date(2027, 2, 1)) is False
+    assert can_open(_stats(0), date(2026, 12, 13)) is False
+
+
+def test_settings_roundtrip_keeps_wrapped_flags() -> None:
+    restored = ApplicationSettings.from_dict(ApplicationSettings(wrapped_2026_seen=True).to_dict())
+    assert restored.wrapped_2026_seen is True
+    empty = ApplicationSettings.from_dict({})
+    assert empty.wrapped_2026_seen is False
+    assert empty.wrapped_2026_seen_evo is False
