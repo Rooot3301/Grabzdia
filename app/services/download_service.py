@@ -154,8 +154,25 @@ class DownloadRunner(QObject):
         self.process.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
         self.process.readyReadStandardOutput.connect(self._read)
         self.process.finished.connect(self._done)
-        self.process.errorOccurred.connect(lambda _: self.failed.emit(self.job.id, "Impossible d’exécuter yt-dlp."))
+        self.process.errorOccurred.connect(self._process_error)
         self.process.start()
+
+    def _process_error(self, error: QProcess.ProcessError) -> None:
+        # Seul FailedToStart est terminal : pour Crashed (dont le kill d'une
+        # annulation), Timedout, ReadError… QProcess émet ensuite `finished`,
+        # et c'est _done qui fixe l'état final, une seule fois.
+        if error != QProcess.ProcessError.FailedToStart:
+            return
+        if self.process:
+            self.process.deleteLater()
+            self.process = None
+        self.job.finished_at = datetime.now(UTC).isoformat()
+        if self.cancelled:
+            self.job.status = DownloadStatus.CANCELLED
+            self.failed.emit(self.job.id, "Téléchargement annulé.")
+            return
+        self.job.status = DownloadStatus.FAILED
+        self.failed.emit(self.job.id, "Impossible d’exécuter yt-dlp.")
 
     def _read(self) -> None:
         assert self.process

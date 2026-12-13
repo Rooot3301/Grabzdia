@@ -75,3 +75,58 @@ def test_missing_binary_fails_with_a_french_message(qtbot, monkeypatch):
     assert job.error == "yt-dlp.exe est introuvable."
     assert finished == [job]
     assert instance.runners == {}
+
+
+# ---- Bug 2 : errorOccurred ne doit pas doubler l'état final -----------------
+
+CRASH = QProcess.ExitStatus.CrashExit
+
+
+def _running(instance) -> tuple[DownloadJob, QProcess]:
+    job = _job()
+    instance.enqueue(job)
+    process = instance.runners[job.id].process
+    assert job.status == DownloadStatus.RUNNING and process is not None
+    return job, process
+
+
+def test_cancel_records_a_single_cancelled_row(manager):
+    instance, finished = manager
+    job, process = _running(instance)
+
+    instance.cancel(job.id)
+    # Windows : terminate() est ignoré par yt-dlp, kill() suit → Crashed puis finished.
+    process.errorOccurred.emit(QProcess.ProcessError.Crashed)
+    process.finished.emit(1, CRASH)
+
+    assert job.status == DownloadStatus.CANCELLED
+    assert job.error == "Téléchargement annulé."
+    assert finished == [job]
+    assert instance.runners == {}
+
+
+def test_crash_fails_once_with_the_diagnosis(manager):
+    instance, finished = manager
+    job, process = _running(instance)
+
+    process.errorOccurred.emit(QProcess.ProcessError.Crashed)
+    process.finished.emit(1, CRASH)
+
+    assert job.status == DownloadStatus.FAILED
+    assert finished == [job]
+    assert instance.runners == {}
+
+
+def test_failed_to_start_fails_once(manager):
+    instance, finished = manager
+    job, process = _running(instance)
+    following = _job()
+    instance.enqueue(following)
+
+    process.errorOccurred.emit(QProcess.ProcessError.FailedToStart)
+
+    assert job.status == DownloadStatus.FAILED
+    assert job.error == "Impossible d’exécuter yt-dlp."
+    assert job.finished_at
+    assert finished == [job]
+    assert list(instance.runners) == [following.id]
